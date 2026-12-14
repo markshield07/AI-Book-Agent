@@ -44,8 +44,13 @@ export function hostnameOf(hostHeader: string): string {
   return colon >= 0 && h.indexOf(":") === colon ? h.slice(0, colon) : h;
 }
 
-export function allowedHosts(env: string | undefined = process.env.ALLOWED_HOSTS): Set<string> {
+export function allowedHosts(
+  env: string | undefined = process.env.ALLOWED_HOSTS,
+  hosted: { password?: string; renderHost?: string } = { password: process.env.APP_PASSWORD, renderHost: process.env.RENDER_EXTERNAL_HOSTNAME }
+): Set<string> {
   const extra = (env ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  // On Render, the app's own *.onrender.com name is allowed, but only when a password is set.
+  if (hosted.password && hosted.renderHost) extra.push(hosted.renderHost.trim().toLowerCase());
   return new Set(extra);
 }
 

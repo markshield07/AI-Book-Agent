@@ -1,0 +1,50 @@
+# Render Blueprint for The Editorial Studio (Render dashboard -> New -> Blueprint -> this repo).
+# One web service runs the app and its background worker (`npm start`), with a 1 GB disk for
+# the database, uploads and exports. Cost: Starter instance ($7/month) + disk ($0.25/GB/month).
+# Secrets marked `sync: false` are typed into the dashboard; they are never stored in the repo.
+services:
+  - type: web
+    name: editorial-studio
+    runtime: node
+    plan: starter
+    branch: main
+    autoDeploy: true
+    buildCommand: npm ci && npm run build && npm install --no-save @anthropic-ai/claude-code
+    startCommand: npm start
+    healthCheckPath: /login
+    disk:
+      name: studio-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: PORT
+        value: "3100"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      # Everything that must survive a restart lives on the disk.
+      - key: DATABASE_URL
+        value: file:/var/data/studio.db
+      - key: STORAGE_DIR
+        value: /var/data/storage
+      - key: CLAUDE_CONFIG_DIR
+        value: /var/data/claude
+      # Claude through Claude Code on your subscription (no API key). The token comes from
+      # running `claude setup-token` on your computer; it lasts a year.
+      - key: AI_PROVIDER
+        value: claude-code
+      - key: CLAUDE_CLI
+        value: /opt/render/project/src/node_modules/.bin/claude
+      - key: CLAUDE_CODE_OAUTH_TOKEN
+        sync: false
+      # Login. The app refuses to serve anything on Render until APP_PASSWORD is set.
+      - key: APP_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: OWNER_NAME
+        value: Mark
+      # Optional: send approved social posts to Buffer as drafts.
+      - key: BUFFER_API_KEY
+        sync: false
