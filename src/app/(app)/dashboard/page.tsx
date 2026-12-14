@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { STATUS_LABEL } from "@/lib/projects";
 import { archiveProjectAction, duplicateProjectAction } from "../actions";
 import { StatusBadge } from "@/components/StatusBadge";
+import { Stat } from "@/components/Stat";
 
 type SP = { q?: string; sort?: string; status?: string; archived?: string };
 
@@ -131,11 +132,3 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="card p-4">
-      <p className="text-xs uppercase tracking-wide muted">{label}</p>
-      <p className="mt-1 font-serif text-3xl">{value}</p>
-    </div>
-  );
-}

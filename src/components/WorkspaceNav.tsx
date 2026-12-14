@@ -10,6 +10,13 @@ const EDITOR = [
   { href: "/exports", label: "Export history" },
   { href: "/settings", label: "Settings" },
 ];
+// Shorter labels for the phone tab bar.
+const EDITOR_TABS = [
+  { href: "/dashboard", label: "Books" },
+  { href: "/projects/new", label: "New" },
+  { href: "/exports", label: "Exports" },
+  { href: "/settings", label: "Settings" },
+];
 const SOCIAL = [
   { href: "/social", label: "Approve" },
   { href: "/social/library", label: "Library" },
@@ -35,7 +42,7 @@ export function WorkspaceSwitch({ compact = false }: { compact?: boolean }) {
       <Link href="/dashboard" aria-current={ws === "editor" ? "page" : undefined} className={`${base} ${ws === "editor" ? "bg-white shadow-sm" : "text-stone-600 hover:text-stone-900"}`}>
         Editor
       </Link>
-      <Link href="/social" aria-current={ws === "social" ? "page" : undefined} className={`${base} ${ws === "social" ? "bg-white text-[var(--color-social)] shadow-sm" : "text-stone-600 hover:text-stone-900"}`}>
+      <Link href="/social" aria-current={ws === "social" ? "page" : undefined} className={`${base} ${ws === "social" ? "bg-white shadow-sm" : "text-stone-600 hover:text-stone-900"}`}>
         Social Media
       </Link>
     </nav>
@@ -45,11 +52,9 @@ export function WorkspaceSwitch({ compact = false }: { compact?: boolean }) {
 export function WorkspaceLinks({
   className = "flex flex-col gap-1 text-sm",
   itemClass = "rounded-md px-2 py-1.5 hover:bg-stone-100",
-  hideOnSocial = false,
-}: { className?: string; itemClass?: string; hideOnSocial?: boolean }) {
+}: { className?: string; itemClass?: string }) {
   const ws = useWorkspace();
   const path = usePathname() ?? "";
-  if (hideOnSocial && ws === "social") return null; // phones get the bottom tab bar instead
   const items = ws === "social" ? SOCIAL : EDITOR;
   return (
     <nav aria-label={ws === "social" ? "Social media" : "Editor"} className={className}>
@@ -62,18 +67,30 @@ export function WorkspaceLinks({
   );
 }
 
-/** Phone-only bottom tab bar for the social desk (approvals happen on a phone). */
-export function SocialTabBar() {
+/** True on a book's own screens (review, publish...), which use the full phone height. */
+function inBook(path: string) {
+  return /^\/projects\/(?!new(\/|$))[^/]+/.test(path);
+}
+
+/**
+ * Phone-only bottom tab bar, the same in both workspaces so the Editor and the Social desk
+ * feel like one app. Hidden inside a book (the review screen fills the phone).
+ */
+export function WorkspaceTabBar() {
   const ws = useWorkspace();
   const path = usePathname() ?? "";
-  if (ws !== "social") return null;
+  if (ws === "editor" && inBook(path)) return null;
+  const items = ws === "social" ? SOCIAL : EDITOR_TABS;
   return (
-    <nav aria-label="Social media tabs" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-[var(--color-line)] bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-      {SOCIAL.map((n) => (
-        <Link key={n.href} href={n.href} aria-current={isActive(path, n.href) ? "page" : undefined} className={`flex min-h-[56px] items-center justify-center text-sm font-semibold ${isActive(path, n.href) ? "text-[var(--color-social)]" : "text-stone-500"}`}>
-          {n.label}
-        </Link>
-      ))}
-    </nav>
+    <>
+      <div aria-hidden className="h-16 md:hidden" />
+      <nav aria-label={ws === "social" ? "Social media tabs" : "Editor tabs"} className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-[var(--color-line)] bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+        {items.map((n) => (
+          <Link key={n.href} href={n.href} aria-current={isActive(path, n.href) ? "page" : undefined} className={`flex min-h-[56px] items-center justify-center text-sm font-semibold ${isActive(path, n.href) ? "text-[var(--color-accent)]" : "text-stone-500"}`}>
+            {n.label}
+          </Link>
+        ))}
+      </nav>
+    </>
   );
 }

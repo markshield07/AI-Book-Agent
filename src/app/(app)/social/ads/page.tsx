@@ -18,8 +18,9 @@ export default async function AdsPage() {
   const pct = desk.weeklyAdCap ? Math.min(100, (spent / desk.weeklyAdCap) * 100) : 100;
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pb-28 pt-6 md:px-6 md:pb-10">
+    <main className="mx-auto w-full max-w-3xl px-6 py-10">
       <h1 className="font-serif text-3xl">Ads</h1>
+      <p className="mt-1 muted">Small Facebook boosts for posts that are already doing well. Nothing is spent without your OK.</p>
       <section className="card mt-4 p-5">
         <h2 className="font-medium">Weekly budget</h2>
         <div className="mt-3 h-3.5 overflow-hidden rounded-full bg-stone-100"><div className="h-full bg-[var(--color-social)]" style={{ width: `${pct}%` }} /></div>

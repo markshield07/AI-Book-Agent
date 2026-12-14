@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { WorkspaceSwitch, WorkspaceLinks, SocialTabBar } from "@/components/WorkspaceNav";
+import { WorkspaceSwitch, WorkspaceLinks, WorkspaceTabBar } from "@/components/WorkspaceNav";
 import { SignOutButton } from "@/components/SignOutButton";
 import { passwordRequired } from "@/lib/security/session";
 
@@ -25,10 +25,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link href="/dashboard" className="shrink-0 font-serif">The Editorial Studio</Link>
             <div className="w-56"><WorkspaceSwitch compact /></div>
           </div>
-          <WorkspaceLinks className="mt-2 flex flex-wrap gap-3 text-sm" itemClass="" hideOnSocial />
         </header>
         {children}
-        <SocialTabBar />
+        <WorkspaceTabBar />
       </div>
     </div>
   );
