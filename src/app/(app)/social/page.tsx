@@ -58,6 +58,17 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
         </div>
       )}
 
+      {(desk.bookTitle || desk.projectId) && (!desk.projectId || images.length === 0) && (
+        <div className="card mt-4 p-4 text-sm">
+          <p className="font-medium">Drafts will stay general until{!desk.projectId ? " the manuscript is linked" : ""}{!desk.projectId && images.length === 0 ? " and" : ""}{images.length === 0 ? " style images are added" : ""}</p>
+          <p className="mt-1 muted">
+            {!desk.projectId && "With the manuscript linked, Claude quotes real lines from the book (checked word for word). "}
+            {images.length === 0 && "With style images, Claude picks one for each post and builds the graphic and video around it."}
+          </p>
+          <Link href="/social/library" className="btn-social mt-3">Open Library</Link>
+        </div>
+      )}
+
       <div className="mt-6 flex items-center justify-between gap-2 text-sm">
         <Link className="btn-ghost" href={`/social?day=${addDays(monday, -7)}`} aria-label="Previous week">←</Link>
         <div className="flex gap-2 overflow-x-auto py-1" role="group" aria-label="Day">

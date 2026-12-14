@@ -379,6 +379,7 @@ model SocialPost {
   beats       String     @default("[]") // JSON string[]: TikTok shot list
   quote       String     @default("") // verbatim manuscript quote, checked against the book
   quoteChapter String    @default("")
+  imageId     String     @default("") // style image picked for this idea ("" = none picked)
   status      String     @default("draft") // draft | approved | rejected | posted
   edited      Boolean    @default(false)
   source      String     @default("claude") // claude | rules | starter | manual
@@ -411,6 +412,7 @@ model SocialImage {
   filename   String
   mime       String
   sizeBytes  Int
+  description String    @default("") // what Claude sees in the image, used to pick images for posts
   createdAt  DateTime   @default(now())
 }
 

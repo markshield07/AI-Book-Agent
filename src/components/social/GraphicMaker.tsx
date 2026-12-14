@@ -28,9 +28,9 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): st
   return lines;
 }
 
-export function GraphicMaker({ text, footer, goal, images, filename }: { text: string; footer: string; goal: string; images: StyleImageView[]; filename: string }) {
+export function GraphicMaker({ text, footer, goal, images, defaultImageId, filename }: { text: string; footer: string; goal: string; images: StyleImageView[]; defaultImageId?: string; filename: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [bg, setBg] = useState<string>(images[0]?.id ?? "");
+  const [bg, setBg] = useState<string>(defaultImageId || images[0]?.id || "");
   const [headline, setHeadline] = useState(text.replace(/\{\{|\}\}/g, ""));
   const [foot, setFoot] = useState(footer);
   const [url, setUrl] = useState<string>("");

@@ -124,14 +124,14 @@ export default async function LibraryPage() {
 
       <section className="card mt-6 p-5">
         <h2 className="font-serif text-xl">Style images <span className="text-sm font-normal muted">{images.length} of {MAX_STYLE_IMAGES}</span></h2>
-        <p className="mt-1 text-sm muted">Used as backgrounds for Facebook graphics and as the mood board for TikTok shot lists.</p>
+        <p className="mt-1 text-sm muted">Claude looks at each image and picks one for every post idea: it becomes the background of the Facebook graphic and the look of the TikTok shot list. Hover or tap an image to see what Claude saw.</p>
         <div className="mt-3"><ImageUploader remaining={MAX_STYLE_IMAGES - images.length} /></div>
         {images.length > 0 && (
           <ul className="mt-4 grid grid-cols-4 gap-2 sm:grid-cols-6">
             {images.map((i) => (
               <li key={i.id} className="relative">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/social/images/${i.id}`} alt={i.filename} className="aspect-square w-full rounded-lg object-cover" />
+                <img src={`/api/social/images/${i.id}`} alt={i.description || i.filename} title={i.description || "Claude will look at this image the next time it drafts posts."} className="aspect-square w-full rounded-lg object-cover" />
                 <form action={removeImageAction} className="absolute right-1 top-1">
                   <input type="hidden" name="id" value={i.id} />
                   <button className="rounded bg-black/60 px-1.5 text-xs text-white" aria-label={`Remove ${i.filename}`}>✕</button>
