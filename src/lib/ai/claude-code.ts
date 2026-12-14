@@ -65,7 +65,7 @@ export function claudeCliAvailable(): boolean {
   return available;
 }
 
-interface CliResult {
+export interface CliResult {
   type: string;
   subtype?: string;
   is_error?: boolean;
@@ -109,15 +109,48 @@ export function runClaude(args: string[], input: string, timeoutMs: number): Pro
  * no MCP, no settings, empty working directory). Output is validated against `schema`.
  * Shared by The Master Editor and the social media writer.
  */
+/** An image sent along with the prompt (base64, already resized to a sensible size). */
+export interface PromptImage {
+  mime: string;
+  data: string;
+}
+
+/** The CLI's final "result" record: the last JSON line whose type is "result" (or the last JSON line). */
+export function parseCliOutput(stdout: string): CliResult | null {
+  let last: CliResult | null = null;
+  const lines = stdout.trim().split("\n").filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const rec = JSON.parse(lines[i]) as CliResult;
+      if (rec && typeof rec === "object" && rec.type === "result") return rec;
+      last ??= rec && typeof rec === "object" ? rec : null;
+    } catch {
+      // not JSON: skip
+    }
+  }
+  return last;
+}
+
+/** Stream-JSON input for the CLI: one user message with the text and the images as content blocks. */
+export function imageMessage(user: string, images: PromptImage[]): string {
+  const content = [
+    { type: "text", text: user },
+    ...images.map((im) => ({ type: "image", source: { type: "base64", media_type: im.mime, data: im.data } })),
+  ];
+  return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
+}
+
 export async function callClaudeJson<T>(
   system: string,
   user: string,
   schema: z.ZodType<T>,
-  opts: { model: string; effort: string; timeoutMs?: number; limitMessage?: string }
+  opts: { model: string; effort: string; timeoutMs?: number; limitMessage?: string; images?: PromptImage[] }
 ): Promise<{ result: T; usage: Usage }> {
+  const withImages = Boolean(opts.images?.length);
   const args = [
     "-p",
-    "--output-format", "json",
+    // Images can only be passed as content blocks, which needs stream-json in and out.
+    ...(withImages ? ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] : ["--output-format", "json"]),
     "--json-schema", JSON.stringify(jsonSchema(schema)),
     "--system-prompt", system,
     "--model", opts.model,
@@ -129,19 +162,14 @@ export async function callClaudeJson<T>(
   ];
   let out;
   try {
-    out = await runClaude(args, user, opts.timeoutMs ?? 20 * 60_000);
+    out = await runClaude(args, withImages ? imageMessage(user, opts.images!) : user, opts.timeoutMs ?? 20 * 60_000);
   } catch (e) {
     const err = e as NodeJS.ErrnoException;
     if (err.code === "ENOENT")
       throw new ProviderError("Claude Code isn't installed on this computer. Install it, run `claude` once to sign in, then resume.", false);
     throw new ProviderError(`Couldn't start Claude Code: ${err.message}`, true);
   }
-  let parsed: CliResult | null = null;
-  try {
-    parsed = JSON.parse(out.stdout.trim().split("\n").filter(Boolean).pop() ?? "");
-  } catch {
-    parsed = null;
-  }
+  const parsed = parseCliOutput(out.stdout);
   const text = `${parsed?.result ?? ""} ${out.stderr}`.toLowerCase();
   if (!parsed || parsed.is_error || out.code !== 0) {
     if (/usage limit|limit reached|rate.?limit|429|overloaded/.test(text))

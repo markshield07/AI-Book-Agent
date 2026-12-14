@@ -10,6 +10,8 @@ export interface PostView {
   beats: string[];
   quote: string;
   quoteChapter: string;
+  ideaId: string;
+  imageId: string;
   status: "draft" | "approved" | "rejected" | "posted";
   edited: boolean;
   source: string;
@@ -30,4 +32,5 @@ export interface StyleImageView {
   id: string;
   url: string;
   filename: string;
+  description: string;
 }

@@ -11,6 +11,7 @@ import { getSocialWriter, type RawDraft, type Slot, type SocialWriter } from "./
 import { CAPTION_LIMIT, DEFAULT_SLOTS, GOALS, BOOST_MIN, BOOST_MAX, type Goal, type Platform } from "./constants";
 import { addDays, isDateKey, parseDateKey, todayKey } from "./dates";
 import { learningSummary } from "./results";
+import { describePendingImages } from "./images";
 
 export class DraftError extends Error {}
 
@@ -101,6 +102,14 @@ export async function generateDrafts(deskId: string, date: string, writer: Socia
     take: 40,
   });
 
+  // Let Claude look at any new style images first, so each idea can be matched to one.
+  try {
+    await describePendingImages(deskId, writer);
+  } catch (e) {
+    console.error("[social] describing style images failed; drafting without descriptions", e instanceof Error ? e.message : e);
+  }
+  const images = await db.socialImage.findMany({ where: { deskId }, orderBy: { createdAt: "asc" }, select: { id: true, filename: true, description: true } });
+
   const { posts } = await writer.draftDay({
     date,
     brief: {
@@ -119,6 +128,7 @@ export async function generateDrafts(deskId: string, date: string, writer: Socia
     spoilerTerms: terms,
     recentHeadlines: recent.map((r) => r.headline),
     learning: await learningSummary(deskId),
+    styleImages: images.map((im, i) => ({ n: i + 1, filename: im.filename, description: im.description })),
   });
 
   const discarded: DraftResult["discarded"] = [];
@@ -142,6 +152,7 @@ export async function generateDrafts(deskId: string, date: string, writer: Socia
       kind: d.kind.slice(0, 60) || "Post",
       quote: d.quote.trim(),
       quoteChapter: c.quoteChapter ? String(c.quoteChapter) : "",
+      imageId: images[d.image - 1]?.id ?? "",
       source: writer.name === "rules" ? "rules" : "claude",
     };
     rows.push({

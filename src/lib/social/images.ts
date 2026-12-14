@@ -2,7 +2,7 @@
 // The file type is decided from the file's own bytes, never from its name or the browser's
 // claim, and only plain raster formats are accepted (no SVG, which can carry scripts).
 import { db } from "../db";
-import { newStorageKey, putFile, deleteFile } from "../storage";
+import { newStorageKey, putFile, deleteFile, getFile } from "../storage";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_STYLE_IMAGES } from "./constants";
 
 export class ImageError extends Error {}
@@ -38,4 +38,52 @@ export async function removeStyleImage(imageId: string, deskId: string) {
   if (!img) return;
   await db.socialImage.delete({ where: { id: img.id } });
   await deleteFile(img.storageKey).catch(() => {});
+}
+
+/** A copy of a style image small enough to show Claude (longest side 1024 px, JPEG). */
+export async function imageForPrompt(storageKey: string): Promise<{ mime: string; data: string }> {
+  const { default: sharp } = await import("sharp");
+  const buf = await sharp(await getFile(storageKey), { animated: false })
+    .rotate()
+    .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 80 })
+    .toBuffer();
+  return { mime: "image/jpeg", data: buf.toString("base64") };
+}
+
+const DESCRIBE_BATCH = 5;
+
+/**
+ * Has the writer look at style images that haven't been described yet and saves what it saw,
+ * so drafts can pick the right image for each idea. An image that can't be read or described
+ * is skipped (drafting still goes ahead and simply names it by file).
+ */
+export async function describePendingImages(
+  deskId: string,
+  writer: { describeImages?(images: { n: number; filename: string; mime: string; data: string }[]): Promise<{ n: number; description: string }[]> }
+): Promise<number> {
+  if (!writer.describeImages) return 0;
+  const pending = await db.socialImage.findMany({ where: { deskId, description: "" }, orderBy: { createdAt: "asc" }, take: MAX_STYLE_IMAGES });
+  let described = 0;
+  for (let i = 0; i < pending.length; i += DESCRIBE_BATCH) {
+    const batch = pending.slice(i, i + DESCRIBE_BATCH);
+    const prepared: { n: number; id: string; filename: string; mime: string; data: string }[] = [];
+    for (const img of batch) {
+      try {
+        prepared.push({ n: prepared.length + 1, id: img.id, filename: img.filename, ...(await imageForPrompt(img.storageKey)) });
+      } catch (e) {
+        console.error("[social] couldn't read style image", img.id, e);
+      }
+    }
+    if (!prepared.length) continue;
+    const notes = await writer.describeImages(prepared.map(({ id: _id, ...p }) => p));
+    for (const note of notes) {
+      const img = prepared.find((p) => p.n === note.n);
+      const text = note.description.replace(/\s+/g, " ").trim().slice(0, 400);
+      if (!img || !text) continue;
+      await db.socialImage.updateMany({ where: { id: img.id, deskId }, data: { description: text } });
+      described++;
+    }
+  }
+  return described;
 }

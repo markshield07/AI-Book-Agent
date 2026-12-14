@@ -8,7 +8,7 @@ export function toPostView(p: SocialPost): PostView {
     platform: p.platform === "tiktok" ? "tiktok" : "facebook",
     goal: p.goal === "reviews" || p.goal === "followers" ? p.goal : "sales",
     kind: p.kind, headline: p.headline, caption: p.caption, beats: parseBeats(p.beats),
-    quote: p.quote, quoteChapter: p.quoteChapter,
+    quote: p.quote, quoteChapter: p.quoteChapter, ideaId: p.ideaId, imageId: p.imageId,
     status: (["draft", "approved", "rejected", "posted"].includes(p.status) ? p.status : "draft") as PostView["status"],
     edited: p.edited, source: p.source, boostIdea: p.boostIdea, boostStatus: p.boostStatus, boostAmount: p.boostAmount,
     bufferPostId: p.bufferPostId, bufferError: p.bufferError, postUrl: p.postUrl,
@@ -16,4 +16,5 @@ export function toPostView(p: SocialPost): PostView {
   };
 }
 
-export const toImageView = (i: SocialImage): StyleImageView => ({ id: i.id, url: `/api/social/images/${i.id}`, filename: i.filename });
+export const toImageView = (i: SocialImage): StyleImageView => ({ id: i.id, url: `/api/social/images/${i.id}`, filename: i.filename, description: i.description });
+

@@ -7,6 +7,7 @@ import { CopyButton } from "./CopyButton";
 import { GraphicMaker } from "./GraphicMaker";
 import { MetricsForm } from "./MetricsForm";
 import type { PostView, StyleImageView } from "./types";
+import { imageForPost } from "./pickImage";
 
 export function PostCard({ post, images, bookTitle, bufferReady }: { post: PostView; images: StyleImageView[]; bookTitle: string; bufferReady: boolean }) {
   const [editing, setEditing] = useState(false);
@@ -16,6 +17,7 @@ export function PostCard({ post, images, bookTitle, bufferReady }: { post: PostV
   const [form, setForm] = useState({ headline: post.headline, caption: post.caption, beats: post.beats.join("\n"), time: post.time });
   const hasBlanks = PLACEHOLDER_RE.test(`${post.headline}\n${post.caption}\n${post.beats.join("\n")}`);
   const tt = post.platform === "tiktok";
+  const image = imageForPost(post, images);
 
   const run = (fn: () => Promise<{ error?: string; message?: string } | undefined>) =>
     start(async () => {
@@ -28,9 +30,16 @@ export function PostCard({ post, images, bookTitle, bufferReady }: { post: PostV
 
   return (
     <article className={`card grid grid-cols-[76px_minmax(0,1fr)] gap-4 p-4 sm:grid-cols-[96px_minmax(0,1fr)] ${post.status === "rejected" ? "opacity-60" : ""} ${post.status === "approved" || post.status === "posted" ? "border-emerald-300" : ""}`}>
-      <div className={`relative flex items-end self-start overflow-hidden rounded-lg p-2 text-[12px] font-semibold leading-tight text-white tile-${post.goal} ${tt ? "aspect-[9/16]" : "aspect-square"}`}>
-        <span className="absolute left-1.5 top-1.5 rounded bg-black/30 px-1.5 text-[10px]">{PLATFORM_LABEL[post.platform]}</span>
-        <span className="line-clamp-6"><Blanks text={post.headline} /></span>
+      <div className={`relative flex items-end self-start overflow-hidden rounded-lg p-2 text-[12px] font-semibold leading-tight text-white ${image ? "bg-stone-800" : `tile-${post.goal}`} ${tt ? "aspect-[9/16]" : "aspect-square"}`}>
+        {image && (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={image.url} alt="" title={image.description || image.filename} className="absolute inset-0 h-full w-full object-cover" />
+            <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/10" />
+          </>
+        )}
+        <span className="absolute left-1.5 top-1.5 z-10 rounded bg-black/40 px-1.5 text-[10px]">{PLATFORM_LABEL[post.platform]}</span>
+        <span className="relative z-10 line-clamp-6"><Blanks text={post.headline} /></span>
       </div>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2 text-sm muted">
@@ -127,7 +136,7 @@ export function PostCard({ post, images, bookTitle, bufferReady }: { post: PostV
         {msg?.error && <p role="alert" className="mt-2 text-sm text-red-700">{msg.error}</p>}
         {msg?.message && <p role="status" className="mt-2 text-sm text-emerald-800">{msg.message}</p>}
         {panel === "graphic" && !tt && (
-          <GraphicMaker text={post.headline} footer={`${bookTitle || "Read it now"} · Free on Kindle Unlimited`} goal={post.goal} images={images} filename={`${post.date}-${post.kind.replace(/[^\w]+/g, "-").toLowerCase()}.png`} />
+          <GraphicMaker text={post.headline} footer={`${bookTitle || "Read it now"} · Free on Kindle Unlimited`} goal={post.goal} images={images} defaultImageId={image?.id ?? ""} filename={`${post.date}-${post.kind.replace(/[^\w]+/g, "-").toLowerCase()}.png`} />
         )}
         {panel === "numbers" && <MetricsForm post={post} onDone={() => setPanel("")} />}
       </div>

@@ -12,6 +12,9 @@ import { loadStarterWeek, to24h, STARTER_COUNT } from "@/lib/social/starter";
 import { sniffImage, addStyleImages, ImageError } from "@/lib/social/images";
 import { createBufferDraft, BufferError } from "@/lib/social/buffer";
 import { addDays, todayKey, weekStart, isDateKey } from "@/lib/social/dates";
+import { imageForPost } from "@/components/social/pickImage";
+import { imageMessage, parseCliOutput } from "@/lib/ai/claude-code";
+import sharp from "sharp";
 
 const BOOK = `Chapter One
 
@@ -41,7 +44,7 @@ async function setup(tag: string) {
 }
 
 const idea = (slot: number): RawDraft => ({
-  slot, kind: "Test", quote: "", quote_chapter: 0,
+  slot, kind: "Test", quote: "", quote_chapter: 0, image: 0,
   tiktok: { headline: "Hook", caption: "Caption #BlackBookTok", beats: ["Shot one"] },
   facebook: { headline: "Hook", caption: "Caption", boost_idea: 0 },
 });
@@ -342,6 +345,75 @@ describe("style images", () => {
     const { desk } = await setup("images20");
     await addStyleImages(desk.id, Array.from({ length: 20 }, (_, i) => ({ name: `${i}.png`, data: PNG })));
     await expect(addStyleImages(desk.id, [{ name: "21.png", data: PNG }])).rejects.toThrow(/up to 20/);
+  });
+
+  // Regression (Mark, 2026-12-14): drafts ignored the uploaded style images.
+  it("lets the writer see new images once, then has each idea pick one", async () => {
+    const { desk } = await setup("vision");
+    const real = (r: number, g: number, b: number) => sharp({ create: { width: 1600, height: 900, channels: 3, background: { r, g, b } } }).png().toBuffer();
+    const [a, b] = await addStyleImages(desk.id, [{ name: "sunset.png", data: await real(200, 120, 40) }, { name: "couple.png", data: await real(30, 30, 60) }]);
+    const seen: { n: number; filename: string; mime: string; width: number }[] = [];
+    const w = fakeWriter((slot) => ({ image: slot === 1 ? 2 : slot === 2 ? 99 : 1 }));
+    w.describeImages = async (imgs) => {
+      for (const im of imgs) seen.push({ n: im.n, filename: im.filename, mime: im.mime, width: (await sharp(Buffer.from(im.data, "base64")).metadata()).width ?? 0 });
+      return imgs.map((im) => ({ n: im.n, description: im.n === 1 ? "Golden hour over an LA street." : "A Black couple laughing in a 2000s car." }));
+    };
+    const date = addDays(todayKey(), 3);
+    await generateDrafts(desk.id, date, w);
+    // Claude saw both images, shrunk to 1024 px JPEGs.
+    expect(seen).toEqual([
+      { n: 1, filename: "sunset.png", mime: "image/jpeg", width: 1024 },
+      { n: 2, filename: "couple.png", mime: "image/jpeg", width: 1024 },
+    ]);
+    expect((await db.socialImage.findUniqueOrThrow({ where: { id: b } })).description).toBe("A Black couple laughing in a 2000s car.");
+    // The descriptions go into the brief, numbered.
+    expect(draftUserPrompt(w.last!)).toMatch(/1\. Golden hour over an LA street\.\n2\. A Black couple laughing/);
+    // Each idea keeps the image it picked, on both versions; a bad number picks none.
+    const posts = await db.socialPost.findMany({ where: { deskId: desk.id, date }, orderBy: { time: "asc" } });
+    const byTime = (t: string) => posts.filter((p) => p.time === t).map((p) => p.imageId);
+    const times = [...new Set(posts.map((p) => p.time))];
+    expect(byTime(times[0])).toEqual([b, b]);
+    expect(byTime(times[1])).toEqual(["", ""]);
+    expect(byTime(times[2])).toEqual([a, a]);
+    // Already described images aren't sent again.
+    seen.length = 0;
+    await generateDrafts(desk.id, addDays(todayKey(), 4), w);
+    expect(seen).toHaveLength(0);
+  });
+
+  it("still drafts when the images can't be described", async () => {
+    const { desk } = await setup("vision-fail");
+    await addStyleImages(desk.id, [{ name: "a.png", data: await sharp({ create: { width: 10, height: 10, channels: 3, background: "#000" } }).png().toBuffer() }]);
+    const w = fakeWriter(() => ({ image: 1 }));
+    w.describeImages = async () => {
+      throw new Error("limit");
+    };
+    const r = await generateDrafts(desk.id, addDays(todayKey(), 5), w);
+    expect(r.created).toBeGreaterThan(0);
+    expect(draftUserPrompt(w.last!)).toMatch(/1\. \(not described yet\) file "a\.png"/);
+  });
+
+  it("offline drafts and older drafts still show a style image, the same one for both versions of an idea", async () => {
+    const imgs = [{ id: "i1" }, { id: "i2" }, { id: "i3" }];
+    expect(imageForPost({ id: "p1", ideaId: "x", imageId: "i3" }, imgs)?.id).toBe("i3");
+    const tt = imageForPost({ id: "p1", ideaId: "idea-7", imageId: "" }, imgs);
+    expect(imageForPost({ id: "p2", ideaId: "idea-7", imageId: "" }, imgs)).toBe(tt);
+    expect(imageForPost({ id: "p2", ideaId: "idea-7", imageId: "gone" }, imgs)).toBe(tt);
+    expect(imageForPost({ id: "p1", ideaId: "", imageId: "" }, [])).toBeUndefined();
+  });
+});
+
+describe("Claude Code output with images", () => {
+  it("sends images as content blocks and reads the result record from stream output", () => {
+    const line = JSON.parse(imageMessage("Describe these", [{ mime: "image/jpeg", data: "AAAA" }]));
+    expect(line.message.content).toEqual([
+      { type: "text", text: "Describe these" },
+      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } },
+    ]);
+    const out = ['{"type":"system"}', '{"type":"result","is_error":false,"structured_output":{"ok":1}}', ""].join("\n");
+    expect(parseCliOutput(out)?.structured_output).toEqual({ ok: 1 });
+    expect(parseCliOutput('{"type":"result","result":"x"}')?.result).toBe("x");
+    expect(parseCliOutput("not json")).toBeNull();
   });
 });
 
