@@ -45,6 +45,9 @@ services:
         generateValue: true
       - key: OWNER_NAME
         value: Mark
+      # Post days and times (the queue, "today", Buffer times) are in this time zone.
+      - key: TZ
+        value: America/Los_Angeles
       # Optional: send approved social posts to Buffer as drafts.
       - key: BUFFER_API_KEY
         sync: false

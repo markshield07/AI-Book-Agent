@@ -19,6 +19,7 @@ const EDITOR_TABS = [
 ];
 const SOCIAL = [
   { href: "/social", label: "Approve" },
+  { href: "/social/queue", label: "Queue" },
   { href: "/social/library", label: "Library" },
   { href: "/social/ads", label: "Ads" },
   { href: "/social/results", label: "Results" },
@@ -84,7 +85,7 @@ export function WorkspaceTabBar() {
   return (
     <>
       <div aria-hidden className="h-16 md:hidden" />
-      <nav aria-label={ws === "social" ? "Social media tabs" : "Editor tabs"} className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-[var(--color-line)] bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav aria-label={ws === "social" ? "Social media tabs" : "Editor tabs"} style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }} className="fixed inset-x-0 bottom-0 z-20 grid border-t border-[var(--color-line)] bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
         {items.map((n) => (
           <Link key={n.href} href={n.href} aria-current={isActive(path, n.href) ? "page" : undefined} className={`flex min-h-[56px] items-center justify-center text-sm font-semibold ${isActive(path, n.href) ? "text-[var(--color-accent)]" : "text-stone-500"}`}>
             {n.label}

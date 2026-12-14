@@ -213,7 +213,7 @@ async function main() {
       return f;
     };
     const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
-    for (const path of ["/social", "/social/library", "/social/ads", "/social/results"]) {
+    for (const path of ["/social", "/social/queue", "/social/library", "/social/ads", "/social/results"]) {
       const r = await req(path);
       check(r.status === 200, `${path} loads`, String(r.status));
     }

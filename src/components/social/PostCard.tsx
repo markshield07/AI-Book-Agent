@@ -10,6 +10,11 @@ import type { PostView, StyleImageView } from "./types";
 import { imageForPost } from "./pickImage";
 import { PostPreview } from "./PostPreview";
 
+const shortDay = (key: string) => {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+};
+
 export function PostCard({ post, images, bookTitle, authorName = "", bufferReady }: { post: PostView; images: StyleImageView[]; bookTitle: string; authorName?: string; bufferReady: boolean }) {
   const [editing, setEditing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
@@ -25,7 +30,7 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
     start(async () => {
       const r = await fn();
       setMsg(r?.error ? r : undefined);
-      if (r?.message && !r.error && /Buffer/.test(r.message)) setMsg(r);
+      if (r?.message && !r.error && /Buffer|[Qq]ueued/.test(r.message)) setMsg(r);
     });
 
   const script = tt ? `${post.headline}\n\nShot list:\n${post.beats.map((b, i) => `${i + 1}. ${b}`).join("\n")}\n\nCaption:\n${post.caption}` : post.caption;
@@ -110,7 +115,7 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
               )}
               {post.status === "approved" && (
                 <>
-                  <span className="text-sm font-semibold text-emerald-700">Approved · {formatTime(post.time)}</span>
+                  <span className="text-sm font-semibold text-emerald-700">Approved · queued {shortDay(post.date)}, {formatTime(post.time)}</span>
                   <CopyButton text={script} label={tt ? "Copy script" : "Copy caption"} className="btn-ghost min-h-11" />
                   {bufferReady && !post.bufferPostId && (
                     <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => sendToBufferAction(post.id))}>Send to Buffer</button>

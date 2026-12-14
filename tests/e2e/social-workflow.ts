@@ -80,6 +80,11 @@ async function main() {
   // Draft today's posts (the worker writes them in the background).
   await page.getByRole("navigation", { name: "Social media tabs" }).getByRole("link", { name: "Approve" }).click();
   await page.waitForURL(/\/social$/);
+  // Work on tomorrow, so approving never runs into a time that has already passed today.
+  const tmr = new Date();
+  tmr.setDate(tmr.getDate() + 1);
+  const tomorrow = `${tmr.getFullYear()}-${String(tmr.getMonth() + 1).padStart(2, "0")}-${String(tmr.getDate()).padStart(2, "0")}`;
+  await page.goto(`${BASE}/social?day=${tomorrow}`);
   const draftBtn = page.getByRole("button", { name: "Draft posts for this day" });
   if (await draftBtn.count()) await draftBtn.click();
   await page.locator("article").first().waitFor({ timeout: 60_000 });
@@ -156,6 +161,13 @@ async function main() {
   // State survives a reload (saved on the server, not the phone).
   await page.reload();
   check((await page.locator("article").nth(0).getByText(/^Approved ·/).count()) === 1, "approval saved on the server");
+
+  // Approved posts wait in the posting queue for their day and time.
+  await page.getByRole("navigation", { name: "Social media tabs" }).getByRole("link", { name: "Queue" }).click();
+  await page.waitForURL(/\/social\/queue$/);
+  check((await page.locator("article").count()) >= 1, "approved post is in the posting queue");
+  check(await page.getByRole("heading", { level: 2 }).first().isVisible(), "queue is grouped by day");
+  await shot("04b-queue");
 
   await page.getByRole("navigation", { name: "Social media tabs" }).getByRole("link", { name: "Ads" }).click();
   await page.waitForURL(/\/social\/ads$/);

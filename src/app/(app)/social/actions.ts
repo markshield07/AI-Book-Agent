@@ -11,10 +11,11 @@ import { requestDrafts } from "@/lib/social/generate";
 import { loadStarterWeek } from "@/lib/social/starter";
 import { decideBoost, BoostError, normalizeMix } from "@/lib/social/results";
 import { removeStyleImage } from "@/lib/social/images";
+import { queueApprovedPost } from "@/lib/social/queue";
 import { createBufferDraft, BufferError } from "@/lib/social/buffer";
 import { findSpoilerTerm, spoilerTerms } from "@/lib/social/book";
-import { CAPTION_LIMIT, PLACEHOLDER_RE, type Platform } from "@/lib/social/constants";
-import { isDateKey, todayKey, weekStart } from "@/lib/social/dates";
+import { CAPTION_LIMIT, PLACEHOLDER_RE, formatTime, type Platform } from "@/lib/social/constants";
+import { dayLabel, isDateKey, todayKey, weekStart } from "@/lib/social/dates";
 import { providerInfo } from "@/lib/ai";
 
 const s = (f: FormData, k: string, max = 2000) => String(f.get(k) ?? "").trim().slice(0, max);
@@ -150,6 +151,15 @@ export async function decidePostAction(postId: string, decision: "approve" | "re
     },
   });
   await audit(`social.post_${decision}`, { userId: user.id, details: { postId: post.id } });
+  if (decision === "approve") {
+    const q = await queueApprovedPost(post, user.id);
+    refresh();
+    const when = `${dayLabel(q.date).long} at ${formatTime(post.time)}`;
+    return {
+      message: `${q.moved ? `Its time had passed, so it's queued for tomorrow, ${when}` : `Queued for ${when}`}.${q.buffer === "sent" ? " Sent to Buffer for that time." : ""}`,
+      ...(q.buffer === "failed" ? { error: "Approved and queued, but Buffer didn't take it. See the note on the post." } : {}),
+    };
+  }
   refresh();
   return { message: "Saved." };
 }
