@@ -205,6 +205,58 @@ async function main() {
     check(ms < 5000, `no lock-up under rapid clicks (${ms} ms)`);
   }
 
+  console.log("\nSocial Media workspace");
+  {
+    const imgForm = (name: string, data: Buffer | string) => {
+      const f = new FormData();
+      f.append("file", new Blob([typeof data === "string" ? data : new Uint8Array(data)]), name);
+      return f;
+    };
+    const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+    for (const path of ["/social", "/social/library", "/social/ads", "/social/results"]) {
+      const r = await req(path);
+      check(r.status === 200, `${path} loads`, String(r.status));
+    }
+    const cross = await req("/api/social/images", { method: "POST", body: imgForm("a.png", PNG), headers: { Origin: "https://evil.example" } });
+    check(cross.status === 403, "cross-site style image upload refused", String(cross.status));
+    // fetch() can't send a forged Host header, so speak raw HTTP like the rebinding check above.
+    const net = await import("node:net");
+    const u = new URL(BASE);
+    const rebind: string = await new Promise((resolve, reject) => {
+      const sock = net.connect(Number(u.port || 80), u.hostname, () =>
+        sock.write(`GET /social HTTP/1.1\r\nHost: rebind.evil.example:${u.port}\r\nConnection: close\r\n\r\n`)
+      );
+      let out = "";
+      sock.on("data", (d) => (out += d));
+      sock.on("end", () => resolve(out));
+      sock.on("error", reject);
+    });
+    check(/^HTTP\/1\.1 4(21|03)/.test(rebind), "social pages refuse foreign Host (DNS rebinding)", rebind.split("\r\n")[0]);
+    const svg = await req("/api/social/images", { method: "POST", body: imgForm("x.png", '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>') });
+    check(svg.status === 422, "SVG/script disguised as PNG refused", String(svg.status));
+    const html = await req("/api/social/images", { method: "POST", body: imgForm("x.jpg", "<html><script>alert(1)</script></html>") });
+    check(html.status === 422, "HTML disguised as JPEG refused", String(html.status));
+    const none = await req("/api/social/images", { method: "POST", body: new FormData() });
+    check(none.status === 400, "upload with no file is a 400", String(none.status));
+    const notForm = await req("/api/social/images", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    check(notForm.status === 400, "non-multipart upload is a 400, not a 500", String(notForm.status));
+    const ok = await req("/api/social/images", { method: "POST", body: imgForm("../../etc/passwd.png", PNG) });
+    check(ok.status === 200, "real PNG accepted", String(ok.status));
+    const img = await db.socialImage.findFirst({ orderBy: { createdAt: "desc" } });
+    if (img) {
+      check(!img.filename.includes("/"), "image file name can't carry a path", img.filename);
+      const g = await req(`/api/social/images/${img.id}`);
+      check(g.headers.get("content-type") === "image/png", "image served with its sniffed type", String(g.headers.get("content-type")));
+      check(g.headers.get("x-content-type-options") === "nosniff", "image served with nosniff");
+      check(/sandbox/.test(g.headers.get("content-security-policy") ?? ""), "image served sandboxed");
+      await db.socialImage.delete({ where: { id: img.id } });
+    }
+    for (const id of ["nope", "../../../etc/passwd", "%00", "' OR 1=1 --"]) {
+      const r = await req(`/api/social/images/${encodeURIComponent(id)}`);
+      check(r.status === 404, `unknown image id ${JSON.stringify(id)} is a 404`, String(r.status));
+    }
+  }
+
   await db.project.delete({ where: { id: P } }).catch(() => undefined);
   await db.$disconnect();
   console.log(failures ? `\nATTACK SUITE FAILED: ${failures} check(s)` : "\nAttack suite passed: nothing broke.");

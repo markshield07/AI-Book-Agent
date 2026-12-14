@@ -74,6 +74,9 @@ jobs:
       - name: Browser end-to-end workflow
         run: npm run test:e2e
 
+      - name: Browser end-to-end workflow (Social Media, phone screen)
+        run: npm run test:e2e:social
+
       - name: App log
         if: always()
         run: cat app.log || true

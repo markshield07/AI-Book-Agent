@@ -1,0 +1,133 @@
+import Link from "next/link";
+import { requireUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { getOrCreateDesk } from "@/lib/social/desk";
+import { addDays, dayLabel, isDateKey, todayKey, weekDays, weekStart } from "@/lib/social/dates";
+import { toImageView, toPostView } from "@/lib/social/view";
+import { bufferConfigured } from "@/lib/social/buffer";
+import { weekSpend } from "@/lib/social/results";
+import { STARTER_COUNT } from "@/lib/social/starter";
+import { ActionForm } from "@/components/ActionForm";
+import { PostCard } from "@/components/social/PostCard";
+import { AutoRefresh } from "@/components/social/AutoRefresh";
+import { requestDraftsAction, loadStarterAction } from "./actions";
+
+export default async function ApprovePage({ searchParams }: { searchParams: Promise<{ day?: string }> }) {
+  const user = await requireUser();
+  const desk = await getOrCreateDesk(user.id);
+  const sp = await searchParams;
+  const today = todayKey();
+  const day = sp.day && isDateKey(sp.day) ? sp.day : today;
+  const monday = weekStart(day);
+  const days = weekDays(monday);
+  const [weekPosts, images, spent] = await Promise.all([
+    db.socialPost.findMany({ where: { deskId: desk.id, date: { gte: days[0], lte: days[6] } }, orderBy: [{ date: "asc" }, { time: "asc" }] }),
+    db.socialImage.findMany({ where: { deskId: desk.id }, orderBy: { createdAt: "asc" } }),
+    weekSpend(desk.id, weekStart(today)),
+  ]);
+  const posts = weekPosts.filter((p) => p.date === day);
+  // TikTok and Facebook versions of the same idea are shown together.
+  const groups = new Map<string, typeof posts>();
+  for (const p of posts) groups.set(p.ideaId || p.id, [...(groups.get(p.ideaId || p.id) ?? []), p]);
+  const ideas = [...groups.values()].map((g) => g.sort((a, b) => (a.platform === "tiktok" ? -1 : 1) - (b.platform === "tiktok" ? -1 : 1)));
+  const liveIdeas = ideas.filter((g) => g.some((p) => p.status !== "rejected")).length;
+  const imageViews = images.map(toImageView);
+  const count = (st: string) => weekPosts.filter((p) => p.status === st).length;
+  const bufferReady = bufferConfigured() && Boolean(desk.bufferFacebookChannel || desk.bufferTiktokChannel);
+  const running = desk.genStatus === "running" || Boolean(desk.genRequested);
+  const title = desk.bookTitle || "Your book";
+
+  return (
+    <main className="mx-auto w-full max-w-3xl px-4 pb-28 pt-6 md:px-6 md:pb-10">
+      {running && <AutoRefresh />}
+      <header className="rounded-2xl bg-gradient-to-br from-[#7a0f3d] via-[#d4145a] to-[#ff7a45] p-5 text-white">
+        <p className="text-sm opacity-90">Social desk · week of {dayLabel(monday).long.replace(/^\w+, /, "")}</p>
+        <h1 className="mt-1 font-serif text-3xl leading-tight">{title}</h1>
+        <div className="mt-4 grid grid-cols-4 gap-2 text-center">
+          {[
+            [count("draft"), "To review"],
+            [count("approved") + count("posted"), "Approved"],
+            [count("rejected"), "Rejected"],
+            [`$${Math.max(0, desk.weeklyAdCap - spent)}`, "Ads left"],
+          ].map(([v, l]) => (
+            <div key={String(l)} className="rounded-xl bg-white/15 px-2 py-2">
+              <p className="text-xl font-semibold tabular-nums">{v}</p>
+              <p className="text-xs opacity-90">{l}</p>
+            </div>
+          ))}
+        </div>
+      </header>
+
+      {!desk.bookTitle && !desk.projectId && (
+        <div className="card mt-4 p-4 text-sm">
+          <p className="font-medium">Set up the book first</p>
+          <p className="mt-1 muted">Pick the manuscript, add the Amazon link, spoiler zones and style images so Claude can draft real posts.</p>
+          <Link href="/social/library" className="btn-social mt-3">Open Library</Link>
+        </div>
+      )}
+
+      <div className="mt-4 flex items-center justify-between gap-2 text-sm">
+        <Link className="btn-ghost" href={`/social?day=${addDays(monday, -7)}`} aria-label="Previous week">←</Link>
+        <div className="flex gap-2 overflow-x-auto py-1" role="group" aria-label="Day">
+          {days.map((d) => {
+            const l = dayLabel(d);
+            const left = weekPosts.filter((p) => p.date === d && p.status === "draft").length;
+            const any = weekPosts.some((p) => p.date === d);
+            return (
+              <Link
+                key={d}
+                href={`/social?day=${d}`}
+                aria-current={d === day ? "date" : undefined}
+                className={`min-w-[58px] shrink-0 rounded-xl border px-2.5 py-1.5 text-center leading-tight ${d === day ? "border-[var(--color-ink)] bg-[var(--color-ink)] text-white" : "border-[var(--color-line)] bg-white"}`}
+              >
+                <span className="font-semibold">{l.weekday} {l.day}</span>
+                <small className={`block text-xs ${d === day ? "opacity-80" : "muted"}`}>{left ? `${left} to review` : any ? "Done" : d === today ? "Today" : "—"}</small>
+              </Link>
+            );
+          })}
+        </div>
+        <Link className="btn-ghost" href={`/social?day=${addDays(monday, 7)}`} aria-label="Next week">→</Link>
+      </div>
+
+      {desk.genStatus === "failed" && desk.genError && (
+        <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">Drafting stopped: {desk.genError}</p>
+      )}
+      {running && <p role="status" className="mt-3 rounded-lg border border-[var(--color-line)] bg-white p-3 text-sm">Claude is writing drafts{desk.genRequested ? ` for ${desk.genRequested.split(",").map((d) => dayLabel(d).weekday).join(", ")}` : ""}. This page updates by itself.</p>}
+
+      <section className="mt-4 space-y-3" aria-label={`Posts for ${dayLabel(day).long}`}>
+        {posts.length === 0 && (
+          <div className="card p-6 text-center">
+            <p className="muted">No posts for {dayLabel(day).long} yet.</p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {day >= today && (
+                <ActionForm action={requestDraftsAction} submit="Draft posts for this day" submitClass="btn-social">
+                  <input type="hidden" name="date" value={day} />
+                </ActionForm>
+              )}
+              {weekPosts.length === 0 && (
+                <ActionForm action={loadStarterAction} submit={`Load the starter week (${STARTER_COUNT} posts)`} submitClass="btn-ghost">
+                  <input type="hidden" name="date" value={day} />
+                </ActionForm>
+              )}
+            </div>
+          </div>
+        )}
+        {ideas.map((group) =>
+          group.length > 1 ? (
+            <div key={group[0].ideaId} className="space-y-2 rounded-2xl border border-dashed border-[var(--color-line)] p-2">
+              <p className="px-2 text-xs muted">One idea, drafted for TikTok and Facebook. Approve each version on its own.</p>
+              {group.map((p) => <PostCard key={p.id} post={toPostView(p)} images={imageViews} bookTitle={desk.bookTitle} bufferReady={bufferReady} />)}
+            </div>
+          ) : (
+            <PostCard key={group[0].id} post={toPostView(group[0])} images={imageViews} bookTitle={desk.bookTitle} bufferReady={bufferReady} />
+          )
+        )}
+        {posts.length > 0 && day >= today && liveIdeas < desk.postsPerDay && !running && (
+          <ActionForm action={requestDraftsAction} submit="Draft more posts for this day" submitClass="btn-ghost" className="pt-2 text-center">
+            <input type="hidden" name="date" value={day} />
+          </ActionForm>
+        )}
+      </section>
+    </main>
+  );
+}

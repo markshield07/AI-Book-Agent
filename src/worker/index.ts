@@ -1,6 +1,8 @@
-// Background worker: claims editing jobs from the database and runs them.
-// Run alongside the web server (`npm run dev` starts both). Safe to run several copies.
+// Background worker: claims editing jobs from the database and runs them, and (in a second,
+// independent loop) writes the social media drafts. Run alongside the web server
+// (`npm run dev` starts both). Safe to run several copies.
 import { claimJob, runJob } from "../lib/editor/pipeline";
+import { claimDraftRun, queueDailyDrafts, runDraftRun } from "../lib/social/generate";
 import { db, enableWal } from "../lib/db";
 
 let stopping = false;
@@ -26,7 +28,32 @@ async function loop() {
     }
     await new Promise((r) => setTimeout(r, POLL_MS));
   }
-  await db.$disconnect();
+}
+
+// Social drafts run beside editing jobs so a long book edit never holds up the day's posts.
+const DAILY_CHECK_MS = 10 * 60_000;
+let currentDesk: string | null = null;
+async function socialLoop() {
+  let lastDaily = 0;
+  while (!stopping) {
+    try {
+      if (Date.now() - lastDaily > DAILY_CHECK_MS) {
+        lastDaily = Date.now();
+        await queueDailyDrafts();
+      }
+      const deskId = await claimDraftRun();
+      if (deskId) {
+        console.log(`[worker] drafting social posts for desk ${deskId}`);
+        currentDesk = deskId;
+        await runDraftRun(deskId);
+        currentDesk = null;
+        continue;
+      }
+    } catch (err) {
+      console.error("[worker] social error", err);
+    }
+    await new Promise((r) => setTimeout(r, POLL_MS));
+  }
 }
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
@@ -35,6 +62,8 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     // last finished chapter, instead of waiting for the lock to go stale.
     stopping = true;
     setTimeout(() => process.exit(0), 5000).unref();
+    if (currentDesk)
+      db.socialDesk.updateMany({ where: { id: currentDesk }, data: { genLockedAt: null, genStatus: "idle" } }).catch(() => {});
     const id = current;
     if (id)
       db.job
@@ -44,4 +73,4 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-loop();
+Promise.all([loop(), socialLoop()]).finally(() => db.$disconnect());

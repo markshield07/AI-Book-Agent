@@ -61,6 +61,12 @@ Work through every section. For each item: test it, record pass / fail / not tes
 ### 5. Functional walkthrough (every page)
 Dashboard, new-book wizard, book overview, upload (DOCX, TXT, MD, paste, add chapters, changed chapter), editing job (progress, cancel, resume), review (all views, accept/reject/modify/reset, bulk, filters, find, undo, keyboard shortcuts), approval, exports (approved DOCX, draft DOCX, report), versions (compare, restore), settings, data export, delete book. Check empty states, very long titles, Unicode titles, 0-chapter and 300-chapter books.
 
+### 5b. Social Media workspace
+- Quotes in drafts match the manuscript word for word and never come from a spoiler zone; spoiler chapters never appear in the prompt; forbidden words drop the idea.
+- Nothing publishes or spends money by itself: Buffer gets drafts only; boosts are Facebook only, $3–7, under the weekly cap, approved one by one.
+- Style uploads: bytes sniffed, SVG/HTML refused, served sandboxed with `nosniff`.
+- `npm run test:e2e:social` passes on a phone-sized screen.
+
 ### 6. Robustness and performance
 - A 150,000-word manuscript imports, reviews and exports without timeouts.
 - Upload limits: 25 MB accepted, larger refused with a message (not a crash).
