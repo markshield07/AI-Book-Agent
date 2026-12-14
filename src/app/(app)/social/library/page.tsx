@@ -46,6 +46,12 @@ export default async function LibraryPage() {
       <h1 className="font-serif text-3xl">Library</h1>
       <p className="mt-1 muted">Everything the marketer works from: the book, the look, the spoiler zones and the rules.</p>
 
+      {/* Outside the form below: that form is re-created when the linked book changes, which would wipe the upload message. */}
+      <section className="card mt-6 p-5">
+        <h2 className="font-serif text-xl">Manuscript</h2>
+        <div className="mt-3"><ManuscriptUploader linked={Boolean(desk.projectId)} /></div>
+      </section>
+
       <ActionForm key={desk.projectId ?? "none"} action={saveDeskAction} submit="Save" submitClass="btn-social" className="mt-6 space-y-6">
         <section className="card space-y-4 p-5">
           <h2 className="font-serif text-xl">The book</h2>
@@ -58,9 +64,8 @@ export default async function LibraryPage() {
             <p className="mt-1 text-xs muted">
               {desk.projectId
                 ? `${book.length} chapters, ${words.toLocaleString()} words. Quotes are checked word for word against the latest approved text.`
-                : "Upload the manuscript below, or pick a book you already uploaded in the Editor. Without it, posts can't quote the book."}
+                : "Upload the manuscript above, or pick a book you already uploaded in the Editor. Without it, posts can't quote the book."}
             </p>
-            <div className="mt-3"><ManuscriptUploader linked={Boolean(desk.projectId)} /></div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div><label className="label" htmlFor="bookTitle">Book title</label><input id="bookTitle" name="bookTitle" className="input" defaultValue={desk.bookTitle} /></div>
