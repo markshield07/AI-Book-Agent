@@ -25,6 +25,7 @@ model User {
   projects    Project[]
   decisions   Decision[]
   auditEvents AuditEvent[]
+  socialDesks SocialDesk[]
 }
 
 enum ProjectStatus {
@@ -81,6 +82,7 @@ model Project {
   exports      ExportRecord[]
   continuity   ContinuityRecord[]
   auditEvents  AuditEvent[]
+  socialDesks  SocialDesk[]
 
   @@index([userId])
 }
@@ -313,4 +315,131 @@ model AuditEvent {
   createdAt DateTime @default(now())
 
   @@index([projectId, createdAt])
+}
+
+// ---------------------------------------------------------------------------------------
+// Social Media workspace ("social desk"): one desk per book being marketed.
+// Claude drafts posts from the book; a person approves, edits or rejects every one.
+// Nothing is published or paid for without an explicit approval in the app.
+// ---------------------------------------------------------------------------------------
+
+model SocialDesk {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The editor book whose manuscript the agent quotes from (optional).
+  projectId    String?
+  project      Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  bookTitle    String   @default("")
+  authorName   String   @default("")
+  amazonUrl    String   @default("")
+  pitch        String   @default("") // one-paragraph blurb, no spoilers
+  audience     String   @default("")
+  voice        String   @default("") // extra instructions for the agent
+  lookNotes    String   @default("") // the visual look the style images set
+  postsPerDay  Int      @default(5) // post ideas per day, each for TikTok and Facebook
+  // Goal mix in percent (reviews + sales + followers = 100). Each post idea is drafted
+  // twice: a TikTok video script and a Facebook graphic + caption.
+  mixReviews   Int      @default(30)
+  mixSales     Int      @default(40)
+  mixFollowers Int      @default(30)
+  weeklyAdCap  Int      @default(20) // dollars, hard cap
+  autoDaily    Boolean  @default(true)
+  bufferFacebookChannel String @default("")
+  bufferTiktokChannel   String @default("")
+  // Draft generation queue, run by the worker. genRequested is a comma-separated list of dates.
+  genRequested String    @default("")
+  genStatus    String    @default("idle") // idle | running | failed
+  genError     String    @default("")
+  genLockedAt  DateTime?
+  genFinishedAt DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  posts     SocialPost[]
+  images    SocialImage[]
+  spoilers  SocialSpoiler[]
+  snapshots SocialSnapshot[]
+
+  @@index([userId])
+}
+
+model SocialPost {
+  id          String     @id @default(cuid())
+  deskId      String
+  desk        SocialDesk @relation(fields: [deskId], references: [id], onDelete: Cascade)
+  ideaId      String     @default("") // shared by the TikTok and Facebook versions of one idea
+  date        String     // YYYY-MM-DD (local)
+  time        String     // HH:MM 24h (local)
+  platform    String     // tiktok | facebook
+  goal        String     // reviews | sales | followers
+  kind        String     // e.g. "Hook quote", "POV teaser", "Poll"
+  headline    String     // on-screen hook / graphic text
+  caption     String
+  beats       String     @default("[]") // JSON string[]: TikTok shot list
+  quote       String     @default("") // verbatim manuscript quote, checked against the book
+  quoteChapter String    @default("")
+  status      String     @default("draft") // draft | approved | rejected | posted
+  edited      Boolean    @default(false)
+  source      String     @default("claude") // claude | rules | starter | manual
+  boostIdea   Int        @default(0) // suggested boost in dollars if it performs (Facebook)
+  boostAmount Int        @default(0)
+  boostStatus String     @default("") // "" | approved | declined
+  boostWeek   String     @default("") // Monday (YYYY-MM-DD) of the week the boost counts against
+  bufferPostId String    @default("")
+  bufferError String     @default("")
+  postedAt    DateTime?
+  postUrl     String     @default("")
+  views       Int?
+  likes       Int?
+  comments    Int?
+  shares      Int?
+  clicks      Int?
+  reviewedAt  DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([deskId, date])
+  @@index([deskId, status])
+}
+
+model SocialImage {
+  id         String     @id @default(cuid())
+  deskId     String
+  desk       SocialDesk @relation(fields: [deskId], references: [id], onDelete: Cascade)
+  storageKey String     @unique
+  filename   String
+  mime       String
+  sizeBytes  Int
+  createdAt  DateTime   @default(now())
+}
+
+// Parts of the story the agent must never quote or hint at.
+model SocialSpoiler {
+  id          String     @id @default(cuid())
+  deskId      String
+  desk        SocialDesk @relation(fields: [deskId], references: [id], onDelete: Cascade)
+  label       String
+  fromChapter Int?       // 1-based chapter numbers in the linked book; excluded from excerpts
+  toChapter   Int?
+  terms       String     @default("") // comma-separated words/phrases a post may never contain
+  createdAt   DateTime   @default(now())
+}
+
+// Baseline and weekly numbers entered by hand (KDP dashboard, Amazon, profiles).
+model SocialSnapshot {
+  id                String     @id @default(cuid())
+  deskId            String
+  desk              SocialDesk @relation(fields: [deskId], references: [id], onDelete: Cascade)
+  date              String     // YYYY-MM-DD
+  kuPagesPerDay     Int?
+  royaltiesPerDay   Float?
+  sales             Int?
+  reviews           Int?
+  followersTiktok   Int?
+  followersFacebook Int?
+  notes             String     @default("")
+  createdAt         DateTime   @default(now())
+
+  @@index([deskId, date])
 }

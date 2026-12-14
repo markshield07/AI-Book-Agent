@@ -104,6 +104,70 @@ export function runClaude(args: string[], input: string, timeoutMs: number): Pro
   });
 }
 
+/**
+ * One structured request to Claude through the Claude Code CLI (subscription login, no tools,
+ * no MCP, no settings, empty working directory). Output is validated against `schema`.
+ * Shared by The Master Editor and the social media writer.
+ */
+export async function callClaudeJson<T>(
+  system: string,
+  user: string,
+  schema: z.ZodType<T>,
+  opts: { model: string; effort: string; timeoutMs?: number; limitMessage?: string }
+): Promise<{ result: T; usage: Usage }> {
+  const args = [
+    "-p",
+    "--output-format", "json",
+    "--json-schema", JSON.stringify(jsonSchema(schema)),
+    "--system-prompt", system,
+    "--model", opts.model,
+    "--effort", opts.effort,
+    "--tools", "",
+    "--strict-mcp-config",
+    "--setting-sources", "",
+    "--no-session-persistence",
+  ];
+  let out;
+  try {
+    out = await runClaude(args, user, opts.timeoutMs ?? 20 * 60_000);
+  } catch (e) {
+    const err = e as NodeJS.ErrnoException;
+    if (err.code === "ENOENT")
+      throw new ProviderError("Claude Code isn't installed on this computer. Install it, run `claude` once to sign in, then resume.", false);
+    throw new ProviderError(`Couldn't start Claude Code: ${err.message}`, true);
+  }
+  let parsed: CliResult | null = null;
+  try {
+    parsed = JSON.parse(out.stdout.trim().split("\n").filter(Boolean).pop() ?? "");
+  } catch {
+    parsed = null;
+  }
+  const text = `${parsed?.result ?? ""} ${out.stderr}`.toLowerCase();
+  if (!parsed || parsed.is_error || out.code !== 0) {
+    if (/usage limit|limit reached|rate.?limit|429|overloaded/.test(text))
+      throw new ProviderError(opts.limitMessage ?? "Your Claude subscription's usage limit was reached. The finished chapters are saved; resume once your limit resets.", true);
+    if (/login|log in|not authenticated|unauthorized|401|credit balance/.test(text))
+      throw new ProviderError("Claude Code isn't signed in. Run `claude` in a terminal, type /login and sign in with your Claude account, then resume.", false);
+    throw new ProviderError(`Claude Code returned an error: ${(parsed?.result || out.stderr || "no output").slice(0, 300)}`, true);
+  }
+  const u = parsed.usage ?? {};
+  const usage = {
+    inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+    outputTokens: u.output_tokens ?? 0,
+  };
+  let data = parsed.structured_output;
+  if (data === undefined && parsed.result) {
+    try {
+      data = JSON.parse(parsed.result);
+    } catch {
+      throw new ProviderError("Claude returned malformed output.", true);
+    }
+  }
+  const check = schema.safeParse(data);
+  if (!check.success) throw new ProviderError("Claude's output did not match the expected structure.", true);
+  return { result: check.data, usage };
+}
+
 export class ClaudeCodeEditor implements EditorProvider {
   readonly name = "claude-code";
   readonly external = true;
@@ -113,58 +177,8 @@ export class ClaudeCodeEditor implements EditorProvider {
     private analysisEffort: string = process.env.AI_ANALYSIS_EFFORT || "high"
   ) {}
 
-  private async call<T>(system: string, user: string, schema: z.ZodType<T>, effort: string): Promise<{ result: T; usage: Usage }> {
-    const args = [
-      "-p",
-      "--output-format", "json",
-      "--json-schema", JSON.stringify(jsonSchema(schema)),
-      "--system-prompt", system,
-      "--model", this.model,
-      "--effort", effort,
-      "--tools", "",
-      "--strict-mcp-config",
-      "--setting-sources", "",
-      "--no-session-persistence",
-    ];
-    let out;
-    try {
-      out = await runClaude(args, user, 20 * 60_000);
-    } catch (e) {
-      const err = e as NodeJS.ErrnoException;
-      if (err.code === "ENOENT")
-        throw new ProviderError("Claude Code isn't installed on this computer. Install it, run `claude` once to sign in, then resume.", false);
-      throw new ProviderError(`Couldn't start Claude Code: ${err.message}`, true);
-    }
-    let parsed: CliResult | null = null;
-    try {
-      parsed = JSON.parse(out.stdout.trim().split("\n").filter(Boolean).pop() ?? "");
-    } catch {
-      parsed = null;
-    }
-    const text = `${parsed?.result ?? ""} ${out.stderr}`.toLowerCase();
-    if (!parsed || parsed.is_error || out.code !== 0) {
-      if (/usage limit|limit reached|rate.?limit|429|overloaded/.test(text))
-        throw new ProviderError("Your Claude subscription's usage limit was reached. The finished chapters are saved; resume once your limit resets.", true);
-      if (/login|log in|not authenticated|unauthorized|401|credit balance/.test(text))
-        throw new ProviderError("Claude Code isn't signed in. Run `claude` in a terminal, type /login and sign in with your Claude account, then resume.", false);
-      throw new ProviderError(`Claude Code returned an error: ${(parsed?.result || out.stderr || "no output").slice(0, 300)}`, true);
-    }
-    const u = parsed.usage ?? {};
-    const usage = {
-      inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
-      outputTokens: u.output_tokens ?? 0,
-    };
-    let data = parsed.structured_output;
-    if (data === undefined && parsed.result) {
-      try {
-        data = JSON.parse(parsed.result);
-      } catch {
-        throw new ProviderError("Claude returned malformed output.", true);
-      }
-    }
-    const check = schema.safeParse(data);
-    if (!check.success) throw new ProviderError("Claude's output did not match the expected structure.", true);
-    return { result: check.data, usage };
+  private call<T>(system: string, user: string, schema: z.ZodType<T>, effort: string): Promise<{ result: T; usage: Usage }> {
+    return callClaudeJson(system, user, schema, { model: this.model, effort });
   }
 
   analyze(req: AnalysisRequest) {

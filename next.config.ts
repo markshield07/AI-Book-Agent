@@ -22,7 +22,15 @@ const nextConfig: NextConfig = {
     middlewareClientMaxBodySize: "30mb",
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    const imageCsp = "default-src 'none'; img-src 'self'; sandbox; frame-ancestors 'none'";
+    return [
+      { source: "/((?!api/social/images/).*)", headers: securityHeaders },
+      // Style images are user uploads: if one is ever opened directly, it runs in a sandbox.
+      {
+        source: "/api/social/images/:id",
+        headers: securityHeaders.map((h) => (h.key === "Content-Security-Policy" ? { ...h, value: imageCsp } : h)),
+      },
+    ];
   },
 };
 export default nextConfig;

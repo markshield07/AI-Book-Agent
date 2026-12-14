@@ -1,0 +1,39 @@
+# The Social Media workspace (social desk)
+
+One app, two workspaces. The switch at the top of the sidebar (or the top bar on a phone) moves between:
+
+- **Editor**: The Master Editor, unchanged (books, review, publishing).
+- **Social Media**: the marketing desk for a published book. Built from the "Collateral Hearts social desk" prototype (2026-12-13), with everything saved in the app's database so approvals made on one phone show up everywhere.
+
+## What it does
+
+| Tab | What happens there |
+| --- | --- |
+| **Approve** | A week strip and the day's drafts. Every post idea is drafted twice, as a **TikTok** video script (on-screen hook, shot list, caption) and a **Facebook** graphic with caption, tagged with one goal: **Reviews**, **Sales** or **Followers**. Approve, edit or reject each version. Approved posts can be copied, sent to Buffer, marked posted and given their numbers. Facebook posts have a **Make graphic** button that renders the square image in the browser from a style image. |
+| **Library** | The book (linked from the Editor, so quotes come from the real manuscript), Amazon link, pitch, **brand voice** (pre-filled with the pro-Black default), goal mix, ideas per day, daily drafting on/off, weekly ad cap, Buffer channels, up to 20 style images and the spoiler zones. |
+| **Ads** | Weekly budget meter. Boost candidates are Facebook posts already live and doing at least as well as the median. $3 to $7 each, never over the weekly cap ($20 at most), every one approved by a person. The app never spends money: you run the boost in Meta. TikTok stays organic. |
+| **Results** | Baseline and weekly numbers (KU royalties and pages, sales, reviews, followers), this week's mix, and performance by goal, platform and post type. After two weeks and 6 measured posts it recommends a new goal mix, which you can apply with one tap; the writer is also told which formats work best. |
+
+## How drafts are written
+
+- The worker (`npm start` runs it) keeps **today and the next two days** stocked: 5 post ideas a day by default, each for both platforms. You can also press **Draft posts for this day**.
+- Drafts are written by **Claude through Claude Code on your subscription** (`AI_SOCIAL_MODEL`, default `sonnet`; `AI_SOCIAL_EFFORT`, default `medium`). No API key, no extra cost. With `AI_PROVIDER=rules` (tests, CI) offline templates are used.
+- Each day gets a rotating ~9,000-word excerpt of the book. **Spoiler-zone chapters are never sent.** The first time, Library asks for permission to send excerpts to Claude (the same permission the Editor uses).
+- Guards, enforced in code, not just in the prompt (`src/lib/social/generate.ts`, `book.ts`):
+  - A quote must appear **word for word** in a non-spoiler chapter (curly/straight quotes and dashes are folded). Anything else in quotation marks must also be in the book.
+  - Any forbidden spoiler word anywhere in either version throws the whole idea out.
+  - Captions over the platform limit are thrown out.
+  - Posts with `{{blanks}}` (the starter week) or spoiler words can't be approved.
+- Nothing is invented as fact: the writer is told never to make up reviews, ratings, sales or rankings.
+
+## Posting
+
+- **By hand (works today):** Copy script / Copy caption, download the graphic, post, then tap **Mark posted**.
+- **Buffer:** create a personal API key in Buffer (free plan: 1 key; Settings → API), add `BUFFER_API_KEY="…"` to `.env`, restart, then pick the Facebook and TikTok channels in Library. **Send to Buffer** creates a Buffer *draft* at the planned time; attach the graphic or video in Buffer and schedule it. Media can't be uploaded from here because Buffer needs a public URL and the app is home-network only.
+- Numbers are entered by hand for now (Buffer and the platforms' analytics APIs can be added later).
+
+## Not built yet (phase 2)
+Replying to comments and engaging with other Black authors' and readers' content. Daily phone notifications.
+
+## Code
+`src/lib/social/*` (planning, writer, guards, queue, results, Buffer, starter week, images), `src/app/(app)/social/*` (pages and server actions), `src/components/social/*`, `src/components/WorkspaceNav.tsx`, `src/app/api/social/images/*`. Tests: `tests/unit/social.test.ts`, the "Social Media workspace" section of the attack suite, and `tests/e2e/social-workflow.ts` (`npm run test:e2e:social`).

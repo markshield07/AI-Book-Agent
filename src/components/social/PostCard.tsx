@@ -1,0 +1,136 @@
+"use client";
+import { useState, useTransition } from "react";
+import { decidePostAction, editPostAction, sendToBufferAction } from "@/app/(app)/social/actions";
+import { GOAL_LABEL, PLATFORM_LABEL, PLACEHOLDER_RE, formatTime } from "@/lib/social/constants";
+import { Blanks } from "./Blanks";
+import { CopyButton } from "./CopyButton";
+import { GraphicMaker } from "./GraphicMaker";
+import { MetricsForm } from "./MetricsForm";
+import type { PostView, StyleImageView } from "./types";
+
+export function PostCard({ post, images, bookTitle, bufferReady }: { post: PostView; images: StyleImageView[]; bookTitle: string; bufferReady: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [panel, setPanel] = useState<"" | "graphic" | "numbers">("");
+  const [msg, setMsg] = useState<{ error?: string; message?: string }>();
+  const [pending, start] = useTransition();
+  const [form, setForm] = useState({ headline: post.headline, caption: post.caption, beats: post.beats.join("\n"), time: post.time });
+  const hasBlanks = PLACEHOLDER_RE.test(`${post.headline}\n${post.caption}\n${post.beats.join("\n")}`);
+  const tt = post.platform === "tiktok";
+
+  const run = (fn: () => Promise<{ error?: string; message?: string } | undefined>) =>
+    start(async () => {
+      const r = await fn();
+      setMsg(r?.error ? r : undefined);
+      if (r?.message && !r.error && /Buffer/.test(r.message)) setMsg(r);
+    });
+
+  const script = tt ? `${post.headline}\n\nShot list:\n${post.beats.map((b, i) => `${i + 1}. ${b}`).join("\n")}\n\nCaption:\n${post.caption}` : post.caption;
+
+  return (
+    <article className={`card grid grid-cols-[76px_minmax(0,1fr)] gap-4 p-4 sm:grid-cols-[96px_minmax(0,1fr)] ${post.status === "rejected" ? "opacity-60" : ""} ${post.status === "approved" || post.status === "posted" ? "border-emerald-300" : ""}`}>
+      <div className={`relative flex items-end self-start overflow-hidden rounded-lg p-2 text-[12px] font-semibold leading-tight text-white tile-${post.goal} ${tt ? "aspect-[9/16]" : "aspect-square"}`}>
+        <span className="absolute left-1.5 top-1.5 rounded bg-black/30 px-1.5 text-[10px]">{PLATFORM_LABEL[post.platform]}</span>
+        <span className="line-clamp-6"><Blanks text={post.headline} /></span>
+      </div>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2 text-sm muted">
+          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold goal-${post.goal}`}>{GOAL_LABEL[post.goal]}</span>
+          <span>{formatTime(post.time)}</span>
+          {post.edited && <span>· edited</span>}
+          {post.quote && <span title={post.quote}>· quote checked against chapter {post.quoteChapter}</span>}
+        </div>
+        <h3 className="mt-1 font-medium">{post.kind}</h3>
+
+        {editing ? (
+          <form
+            className="mt-2 space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(async () => {
+                const r = await editPostAction(post.id, { headline: form.headline, caption: form.caption, beats: form.beats.split("\n"), time: form.time });
+                if (!r?.error) setEditing(false);
+                return r;
+              });
+            }}
+          >
+            <label className="block text-xs muted">{tt ? "On-screen hook" : "Text on the graphic"}
+              <textarea className="input mt-1" rows={2} value={form.headline} onChange={(e) => setForm({ ...form, headline: e.target.value })} />
+            </label>
+            <label className="block text-xs muted">Caption
+              <textarea className="input mt-1" rows={6} value={form.caption} onChange={(e) => setForm({ ...form, caption: e.target.value })} />
+            </label>
+            {tt && (
+              <label className="block text-xs muted">Shot list (one per line)
+                <textarea className="input mt-1" rows={4} value={form.beats} onChange={(e) => setForm({ ...form, beats: e.target.value })} />
+              </label>
+            )}
+            <label className="block text-xs muted">Time
+              <input type="time" className="input mt-1 w-auto" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-social min-h-11" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
+              <button type="button" className="btn-ghost min-h-11" onClick={() => setEditing(false)}>Cancel</button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <p className="mt-1 whitespace-pre-wrap break-words text-[15px]"><Blanks text={post.caption} /></p>
+            {tt && post.beats.length > 0 && (
+              <ol className="mt-2 list-decimal pl-5 text-sm muted">
+                {post.beats.map((b, i) => <li key={i}><Blanks text={b} /></li>)}
+              </ol>
+            )}
+            {post.boostIdea > 0 && post.status !== "rejected" && <p className="mt-2 text-sm font-semibold text-[var(--color-social)]">Suggested boost: ${post.boostIdea} if it does well on its own</p>}
+            {hasBlanks && post.status === "draft" && <p className="mt-2 text-sm text-amber-800">Fill in the highlighted blanks from the book before approving.</p>}
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {post.status === "draft" && (
+                <>
+                  <button className="btn-social min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "approve"))}>Approve</button>
+                  <button className="btn-ghost min-h-11" disabled={pending} onClick={() => setEditing(true)}>Edit</button>
+                  <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "reject"))}>Reject</button>
+                </>
+              )}
+              {post.status === "approved" && (
+                <>
+                  <span className="text-sm font-semibold text-emerald-700">Approved · {formatTime(post.time)}</span>
+                  <CopyButton text={script} label={tt ? "Copy script" : "Copy caption"} className="btn-ghost min-h-11" />
+                  {bufferReady && !post.bufferPostId && (
+                    <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => sendToBufferAction(post.id))}>Send to Buffer</button>
+                  )}
+                  {post.bufferPostId && <span className="text-sm muted">In Buffer</span>}
+                  <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "posted"))}>Mark posted</button>
+                  <button className="btn-ghost min-h-11" disabled={pending} onClick={() => setEditing(true)}>Edit</button>
+                  <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "undo"))}>Undo</button>
+                </>
+              )}
+              {post.status === "rejected" && (
+                <>
+                  <span className="text-sm muted">Rejected</span>
+                  <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "undo"))}>Undo</button>
+                </>
+              )}
+              {post.status === "posted" && (
+                <>
+                  <span className="text-sm font-semibold text-emerald-700">Posted</span>
+                  <button className="btn-ghost min-h-11" onClick={() => setPanel(panel === "numbers" ? "" : "numbers")}>{post.views != null || post.likes != null ? "Update numbers" : "Enter numbers"}</button>
+                  <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "undo"))}>Undo</button>
+                </>
+              )}
+              {!tt && post.status !== "rejected" && (
+                <button className="btn-ghost min-h-11" onClick={() => setPanel(panel === "graphic" ? "" : "graphic")}>{panel === "graphic" ? "Hide graphic" : "Make graphic"}</button>
+              )}
+            </div>
+            {post.bufferError && !post.bufferPostId && <p className="mt-2 text-sm text-red-700">{post.bufferError}</p>}
+          </>
+        )}
+        {msg?.error && <p role="alert" className="mt-2 text-sm text-red-700">{msg.error}</p>}
+        {msg?.message && <p role="status" className="mt-2 text-sm text-emerald-800">{msg.message}</p>}
+        {panel === "graphic" && !tt && (
+          <GraphicMaker text={post.headline} footer={`${bookTitle || "Read it now"} · Free on Kindle Unlimited`} goal={post.goal} images={images} filename={`${post.date}-${post.kind.replace(/[^\w]+/g, "-").toLowerCase()}.png`} />
+        )}
+        {panel === "numbers" && <MetricsForm post={post} onDone={() => setPanel("")} />}
+      </div>
+    </article>
+  );
+}

@@ -1,0 +1,382 @@
+// Social Media workspace: planning, the quote and spoiler guards, the draft queue, boosts
+// under the weekly cap, the learning loop, style images and the Buffer hand-off.
+import { describe, it, expect, beforeAll, vi, afterEach } from "vitest";
+import { db } from "@/lib/db";
+import { ingest } from "@/lib/editor/ingest";
+import { getOrCreateDesk } from "@/lib/social/desk";
+import { loadBook, verifyQuote, findSpoilerTerm, excerptForDay, normalizeText, quotedSpans, inSpoilerZone } from "@/lib/social/book";
+import { planGoals, planDay, generateDrafts, requestDrafts, claimDraftRun, runDraftRun, queueDailyDrafts, checkDraft, DraftError } from "@/lib/social/generate";
+import { RulesSocialWriter, draftUserPrompt, type SocialWriter, type DraftRequest, type RawDraft } from "@/lib/social/writer";
+import { decideBoost, BoostError, recommendMix, normalizeMix, boostCandidates, performanceReport, weekSpend } from "@/lib/social/results";
+import { loadStarterWeek, to24h, STARTER_COUNT } from "@/lib/social/starter";
+import { sniffImage, addStyleImages, ImageError } from "@/lib/social/images";
+import { createBufferDraft, BufferError } from "@/lib/social/buffer";
+import { addDays, todayKey, weekStart, isDateKey } from "@/lib/social/dates";
+
+const BOOK = `Chapter One
+
+“You don't get to page me at two in the morning and act like nothing happened,” Nia said.
+
+Tate leaned on the hood of the Cutlass and grinned like the city owed him something.
+
+Chapter Two
+
+The block was quiet on Sundays, burned CDs spinning in every other car.
+
+Chapter Three
+
+Nia finally learned the truth about the money Tate had hidden in the garage.`;
+
+async function makeUser(tag: string) {
+  return db.user.create({ data: { email: `${tag}-${Date.now()}-${Math.random()}@test.local`, name: tag, passwordHash: "", aiConsentAt: new Date() } });
+}
+
+async function setup(tag: string) {
+  const u = await makeUser(tag);
+  const p = await db.project.create({ data: { userId: u.id, title: "Collateral Hearts", authorName: "A. Author", targetFormats: ["kindle"], styleSheet: {} } });
+  await ingest(u.id, p.id, { name: "ch.txt", type: "text/plain", data: Buffer.from(BOOK) });
+  const desk = await getOrCreateDesk(u.id);
+  await db.socialSpoiler.create({ data: { deskId: desk.id, label: "Chapter 3, the money reveal", fromChapter: 3, toChapter: null, terms: "garage, hidden money" } });
+  return { user: u, project: p, desk: await db.socialDesk.findUniqueOrThrow({ where: { id: desk.id } }) };
+}
+
+const idea = (slot: number): RawDraft => ({
+  slot, kind: "Test", quote: "", quote_chapter: 0,
+  tiktok: { headline: "Hook", caption: "Caption #BlackBookTok", beats: ["Shot one"] },
+  facebook: { headline: "Hook", caption: "Caption", boost_idea: 0 },
+});
+
+/** A writer that returns whatever the test gives it, for each slot. */
+function fakeWriter(make: (slot: number) => Partial<RawDraft>, external = false): SocialWriter & { last?: DraftRequest } {
+  const w: SocialWriter & { last?: DraftRequest } = {
+    name: "fake",
+    external,
+    async draftDay(req) {
+      w.last = req;
+      return {
+        posts: req.slots.map((s) => ({ ...idea(s.slot), ...make(s.slot) })),
+        usage: { inputTokens: 0, outputTokens: 0 },
+      };
+    },
+  };
+  return w;
+}
+
+describe("planning a day", () => {
+  it("splits post ideas across goals by the mix", () => {
+    const g = planGoals(5, { reviews: 30, sales: 40, followers: 30 }, 7);
+    expect(g).toHaveLength(5);
+    expect(g.filter((x) => x === "sales")).toHaveLength(2);
+    expect(planGoals(4, { reviews: 0, sales: 100, followers: 0 }, 1).every((x) => x === "sales")).toBe(true);
+  });
+
+  it("only plans what is missing and never reuses a taken time", () => {
+    const desk = { postsPerDay: 5, mixReviews: 30, mixSales: 40, mixFollowers: 30 };
+    expect(planDay(desk, "2026-12-14", [], 0)).toHaveLength(5);
+    const slots = planDay(desk, "2026-12-14", ["09:00", "12:00"], 2);
+    expect(slots).toHaveLength(3);
+    expect(slots.some((s) => ["09:00", "12:00"].includes(s.time))).toBe(false);
+    expect(planDay(desk, "2026-12-14", [], 5)).toHaveLength(0);
+  });
+
+  it("handles dates and weeks in local time", () => {
+    expect(weekStart("2026-12-17")).toBe("2026-12-14");
+    expect(weekStart("2026-12-14")).toBe("2026-12-14");
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(isDateKey("2026-02-30")).toBe(false);
+    expect(to24h("9:00 AM")).toBe("09:00");
+    expect(to24h("12:00 PM")).toBe("12:00");
+    expect(to24h("8:00 PM")).toBe("20:00");
+  });
+});
+
+describe("the quote and spoiler guards", () => {
+  let book: Awaited<ReturnType<typeof loadBook>>;
+  beforeAll(async () => {
+    const { desk } = await setup("guards");
+    book = await loadBook(desk, await db.socialSpoiler.findMany({ where: { deskId: desk.id } }));
+  });
+
+  it("numbers chapters and marks the spoiler zone", () => {
+    expect(book.map((c) => [c.number, c.spoiler])).toEqual([[1, false], [2, false], [3, true]]);
+    expect(inSpoilerZone(5, [{ fromChapter: 3, toChapter: null }])).toBe(true);
+    expect(inSpoilerZone(2, [{ fromChapter: null, toChapter: null }])).toBe(false);
+  });
+
+  it("accepts a real quote however its quotation marks were typed", () => {
+    const r = verifyQuote(`"You don't get to page me at two in the morning and act like nothing happened,"`, book);
+    expect(r).toEqual({ ok: true, chapter: 1 });
+    expect(verifyQuote("Tate leaned on the hood of the Cutlass", book).ok).toBe(true);
+  });
+
+  it("rejects invented quotes, near-misses and quotes from a spoiler chapter", () => {
+    expect(verifyQuote("You don't get to call me at two in the morning", book).ok).toBe(false);
+    expect(verifyQuote("Some love comes with collateral damage, baby.", book).ok).toBe(false);
+    const sp = verifyQuote("Nia finally learned the truth about the money", book);
+    expect(sp).toEqual({ ok: false, reason: "quote comes from a spoiler zone" });
+    expect(verifyQuote("Nia said", book).ok).toBe(false); // too short to count as a quote
+  });
+
+  it("finds forbidden words as whole words only, ignoring case", () => {
+    expect(findSpoilerTerm("Meet me in the GARAGE tonight", ["garage"])).toBe("garage");
+    expect(findSpoilerTerm("A garages sale", ["garage"])).toBeNull();
+    expect(findSpoilerTerm("the hidden  money", ["hidden money"])).toBe("hidden money");
+  });
+
+  it("never sends spoiler chapters to the writer", () => {
+    for (let d = 0; d < 6; d++) expect(excerptForDay(book, d).some((c) => c.spoiler)).toBe(false);
+    expect(excerptForDay(book, 0, 5).length).toBeGreaterThan(0);
+  });
+
+  it("spots text passed off as a quote", () => {
+    expect(quotedSpans(`She said “this is a line from the book for sure” to him`)).toHaveLength(1);
+    expect(quotedSpans(`Comment "done" below`)).toHaveLength(0);
+    expect(normalizeText("It’s — “fine”…")).toBe(`it's - "fine"...`);
+  });
+
+  it("checkDraft throws out an idea with an invented quote, a spoiler or an overlong caption in either version", () => {
+    const base = idea(1);
+    expect(checkDraft(base, book, ["garage"]).ok).toBe(true);
+    expect(checkDraft({ ...base, quote: "A quote nobody ever wrote down" }, book, []).ok).toBe(false);
+    expect(checkDraft({ ...base, facebook: { ...base.facebook, caption: "Something about the garage." } }, book, ["garage"]).ok).toBe(false);
+    expect(checkDraft({ ...base, tiktok: { ...base.tiktok, beats: ["Show the garage door"] } }, book, ["garage"]).ok).toBe(false);
+    expect(checkDraft({ ...base, tiktok: { ...base.tiktok, headline: `“A sentence that is not in the novel at all”` } }, book, []).ok).toBe(false);
+    expect(checkDraft({ ...base, facebook: { ...base.facebook, caption: "x".repeat(5001) } }, book, []).ok).toBe(false);
+    const real = `You don't get to page me at two in the morning`;
+    expect(checkDraft({ ...base, quote: real, quote_chapter: 1, facebook: { ...base.facebook, headline: `“${real}”` } }, book, [])).toEqual({ ok: true, quoteChapter: 1 });
+  });
+});
+
+describe("drafting posts", () => {
+  it("writes a day of ideas offline, each as a TikTok and a Facebook post, with nothing from the spoiler zone", async () => {
+    const { desk } = await setup("rules");
+    const date = addDays(todayKey(), 1);
+    const r = await generateDrafts(desk.id, date, new RulesSocialWriter());
+    expect(r.created).toBe(5);
+    const posts = await db.socialPost.findMany({ where: { deskId: desk.id, date } });
+    expect(posts).toHaveLength(10);
+    expect(new Set(posts.map((p) => p.time)).size).toBe(5);
+    const byIdea = new Map<string, string[]>();
+    for (const p of posts) byIdea.set(p.ideaId, [...(byIdea.get(p.ideaId) ?? []), p.platform]);
+    expect([...byIdea.values()].every((v) => v.sort().join() === "facebook,tiktok")).toBe(true);
+    expect(posts.filter((p) => p.platform === "tiktok").every((p) => JSON.parse(p.beats).length > 0)).toBe(true);
+    for (const p of posts) {
+      expect(p.status).toBe("draft");
+      expect(p.caption).not.toMatch(/garage/i);
+      if (p.quote) expect(p.quoteChapter).not.toBe("3");
+    }
+    // Running again doesn't duplicate a full day.
+    expect((await generateDrafts(desk.id, date, new RulesSocialWriter())).created).toBe(0);
+  });
+
+  it("discards an AI draft that invents a quote or mentions a spoiler, and keeps the rest", async () => {
+    const { desk } = await setup("discard");
+    const w = fakeWriter((slot) =>
+      slot === 1 ? { quote: "Love is a battlefield and Tate was a soldier." } : slot === 2 ? { facebook: { headline: "H", caption: "What was in the garage?", boost_idea: 9 } } : { kind: "Poll" }
+    );
+    const date = addDays(todayKey(), 2);
+    const r = await generateDrafts(desk.id, date, w);
+    expect(r.created).toBe(3);
+    expect(await db.socialPost.count({ where: { deskId: desk.id, date } })).toBe(6);
+    expect(r.discarded.map((d) => d.slot).sort()).toEqual([1, 2]);
+    // The prompt never contained the spoiler chapter's text.
+    expect(draftUserPrompt(w.last!)).not.toMatch(/hidden in the garage/);
+    expect(draftUserPrompt(w.last!)).toMatch(/Spoiler zones \(never quote or hint at\): Chapter 3, the money reveal/);
+    // The brand voice is always in the brief: the desk starts with the pro-Black default.
+    expect(draftUserPrompt(w.last!)).toMatch(/Brand voice \(most important\): Proudly pro-Black/);
+  });
+
+  it("asks for permission before sending book text to an outside AI", async () => {
+    const { desk, user } = await setup("consent");
+    await db.user.update({ where: { id: user.id }, data: { aiConsentAt: null } });
+    await expect(generateDrafts(desk.id, todayKey(), fakeWriter(() => ({}), true))).rejects.toBeInstanceOf(DraftError);
+  });
+
+  it("queues, claims once and runs requested days in the background", async () => {
+    await db.socialDesk.updateMany({ data: { genRequested: "", genLockedAt: null } });
+    const { desk } = await setup("queue");
+    const d1 = addDays(todayKey(), 3);
+    const d2 = addDays(todayKey(), 4);
+    await requestDrafts(desk.id, [d2, d1, "not-a-date"]);
+    expect((await db.socialDesk.findUniqueOrThrow({ where: { id: desk.id } })).genRequested).toBe(`${d1},${d2}`);
+    const id = await claimDraftRun();
+    expect(id).toBe(desk.id);
+    expect(await claimDraftRun()).toBeNull(); // locked
+    await runDraftRun(desk.id, new RulesSocialWriter());
+    const after = await db.socialDesk.findUniqueOrThrow({ where: { id: desk.id } });
+    expect(after.genRequested).toBe("");
+    expect(after.genStatus).toBe("idle");
+    expect(await db.socialPost.count({ where: { deskId: desk.id, date: { in: [d1, d2] } } })).toBe(20);
+  });
+
+  it("records a failure with a plain message and stops", async () => {
+    await db.socialDesk.updateMany({ data: { genRequested: "", genLockedAt: null } });
+    const { desk } = await setup("fail");
+    await requestDrafts(desk.id, [todayKey()]);
+    const broken: SocialWriter = { name: "x", external: false, draftDay: async () => { throw new DraftError("Claude Code isn't signed in."); } };
+    await runDraftRun(desk.id, broken);
+    const d = await db.socialDesk.findUniqueOrThrow({ where: { id: desk.id } });
+    expect(d.genStatus).toBe("failed");
+    expect(d.genError).toBe("Claude Code isn't signed in.");
+    expect(d.genRequested).toBe("");
+  });
+
+  it("keeps today and the next two days stocked for set-up desks", async () => {
+    await db.socialDesk.updateMany({ data: { autoDaily: false } });
+    const { desk } = await setup("daily");
+    await db.socialDesk.update({ where: { id: desk.id }, data: { autoDaily: true, bookTitle: "Collateral Hearts", genStatus: "idle", genRequested: "" } });
+    await queueDailyDrafts();
+    const d = await db.socialDesk.findUniqueOrThrow({ where: { id: desk.id } });
+    expect(d.genRequested.split(",")).toEqual([todayKey(), addDays(todayKey(), 1), addDays(todayKey(), 2)]);
+  });
+});
+
+describe("starter week", () => {
+  it("loads the 30 prototype posts once, Monday to Sunday", async () => {
+    const { desk } = await setup("starter");
+    const monday = weekStart(todayKey());
+    expect(await loadStarterWeek(desk.id, monday)).toBe(STARTER_COUNT);
+    expect(STARTER_COUNT).toBe(30);
+    expect(await loadStarterWeek(desk.id, monday)).toBe(0);
+    const posts = await db.socialPost.findMany({ where: { deskId: desk.id } });
+    expect(new Set(posts.map((p) => p.date)).size).toBe(7);
+    expect(posts.filter((p) => /\{\{/.test(p.headline + p.caption)).length).toBeGreaterThan(5);
+  });
+});
+
+describe("boosts and the weekly cap", () => {
+  async function livePost(deskId: string, extra: Record<string, unknown> = {}) {
+    return db.socialPost.create({
+      data: { deskId, date: todayKey(), time: "09:00", platform: "facebook", goal: "sales", kind: "Hook", headline: "H", caption: "C", status: "posted", views: 200, likes: 20, comments: 4, ...extra },
+    });
+  }
+
+  it("only boosts live Facebook posts with numbers, $3-7 each, never over the cap", async () => {
+    const { desk, user } = await setup("boost");
+    const draft = await livePost(desk.id, { status: "draft" });
+    await expect(decideBoost(user.id, draft.id, "approve", 5)).rejects.toBeInstanceOf(BoostError);
+    const tt = await livePost(desk.id, { platform: "tiktok" });
+    await expect(decideBoost(user.id, tt.id, "approve", 5)).rejects.toThrow(/Facebook only/);
+    const noNumbers = await livePost(desk.id, { views: null, likes: null, comments: null });
+    await expect(decideBoost(user.id, noNumbers.id, "approve", 5)).rejects.toThrow(/numbers entered/);
+    const a = await livePost(desk.id);
+    await expect(decideBoost(user.id, a.id, "approve", 8)).rejects.toThrow(/\$3 to \$7/);
+    await expect(decideBoost(user.id, a.id, "approve", 2)).rejects.toThrow(/\$3 to \$7/);
+    const posts = await Promise.all([1, 2, 3].map(() => livePost(desk.id)));
+    await decideBoost(user.id, a.id, "approve", 7);
+    await decideBoost(user.id, posts[0].id, "approve", 7);
+    await decideBoost(user.id, posts[1].id, "approve", 6);
+    expect(await weekSpend(desk.id, weekStart(todayKey()))).toBe(20);
+    await expect(decideBoost(user.id, posts[2].id, "approve", 3)).rejects.toThrow(/weekly cap/);
+    // Undo frees the money.
+    await decideBoost(user.id, posts[1].id, "undo", 0);
+    await decideBoost(user.id, posts[2].id, "approve", 3);
+    expect(await weekSpend(desk.id, weekStart(todayKey()))).toBe(17);
+  });
+
+  it("two approvals at the same moment can't break the cap", async () => {
+    const { desk, user } = await setup("boostrace");
+    await db.socialDesk.update({ where: { id: desk.id }, data: { weeklyAdCap: 10 } });
+    const ps = await Promise.all([1, 2, 3].map(() => livePost(desk.id)));
+    const results = await Promise.allSettled(ps.map((p) => decideBoost(user.id, p.id, "approve", 5)));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+    expect(await weekSpend(desk.id, weekStart(todayKey()))).toBe(10);
+  });
+
+  it("can't touch another owner's post", async () => {
+    const { desk } = await setup("owner-a");
+    const other = await makeUser("owner-b");
+    const p = await livePost(desk.id);
+    await expect(decideBoost(other.id, p.id, "approve", 5)).rejects.toThrow(/not found/);
+  });
+
+  it("suggests only posts doing at least as well as the median", async () => {
+    const { desk } = await setup("cands");
+    await livePost(desk.id, { views: 100, likes: 1, comments: 0 });
+    const good = await livePost(desk.id, { views: 100, likes: 30, comments: 10 });
+    await livePost(desk.id, { views: 100, likes: 2, comments: 0 });
+    const c = await boostCandidates(desk.id);
+    expect(c[0].post.id).toBe(good.id);
+    expect(c.every((x) => x.suggested >= 3 && x.suggested <= 7)).toBe(true);
+  });
+});
+
+describe("the learning loop", () => {
+  it("normalizes a mix to 100 and shifts toward the best goal without dropping any below 15%", () => {
+    expect(normalizeMix({ reviews: 1, sales: 1, followers: 1 })).toEqual({ reviews: 34, sales: 33, followers: 33 });
+    const m = recommendMix({ reviews: 30, sales: 40, followers: 30 }, [
+      { key: "followers", posts: 4, avgViews: 100, avgEngagement: 30, avgRate: 30 },
+      { key: "sales", posts: 4, avgViews: 100, avgEngagement: 10, avgRate: 10 },
+      { key: "reviews", posts: 4, avgViews: 100, avgEngagement: 1, avgRate: 1 },
+    ]);
+    expect(m.reviews + m.sales + m.followers).toBe(100);
+    expect(m.followers).toBeGreaterThan(30);
+    expect(m.reviews).toBeGreaterThanOrEqual(15);
+  });
+
+  it("waits for two weeks of measured posts before recommending", async () => {
+    const { desk } = await setup("report");
+    const mk = (date: string, goal: string, likes: number) =>
+      db.socialPost.create({ data: { deskId: desk.id, date, time: "09:00", platform: "facebook", goal, kind: "K", headline: "H", caption: "C", status: "posted", views: 100, likes } });
+    await mk(todayKey(), "sales", 5);
+    expect((await performanceReport(desk.id)).ready).toBe(false);
+    for (let i = 0; i < 8; i++) await mk(addDays(todayKey(), -15 + i), i % 2 ? "followers" : "reviews", i % 2 ? 40 : 2);
+    const r = await performanceReport(desk.id);
+    expect(r.ready).toBe(true);
+    expect(r.byGoal[0].key).toBe("followers");
+    expect(r.recommendedMix).not.toBeNull();
+  });
+});
+
+describe("style images", () => {
+  const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+  it("decides the type from the bytes and refuses SVG, HTML and empty files", async () => {
+    expect(sniffImage(PNG)).toBe("image/png");
+    expect(sniffImage(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
+    expect(sniffImage(Buffer.from("<svg onload=alert(1)>"))).toBeNull();
+    const { desk } = await setup("images");
+    await expect(addStyleImages(desk.id, [{ name: "x.png", data: Buffer.from("<html><script>alert(1)</script>") }])).rejects.toBeInstanceOf(ImageError);
+    await expect(addStyleImages(desk.id, [{ name: "e.png", data: Buffer.alloc(0) }])).rejects.toBeInstanceOf(ImageError);
+  });
+  it("keeps at most 20", async () => {
+    const { desk } = await setup("images20");
+    await addStyleImages(desk.id, Array.from({ length: 20 }, (_, i) => ({ name: `${i}.png`, data: PNG })));
+    await expect(addStyleImages(desk.id, [{ name: "21.png", data: PNG }])).rejects.toThrow(/up to 20/);
+  });
+});
+
+describe("Buffer hand-off", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.BUFFER_API_KEY;
+  });
+
+  it("explains what to do when no key is set", async () => {
+    await expect(createBufferDraft({ channelId: "chan_123456", text: "hi", date: "2030-01-01", time: "09:00" })).rejects.toThrow(/BUFFER_API_KEY/);
+  });
+
+  it("creates a draft at the planned time, and falls back to the queue if Buffer won't take the time", async () => {
+    process.env.BUFFER_API_KEY = "test-key";
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      const q = JSON.parse(String(init.body)).query as string;
+      calls.push(q);
+      expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-key");
+      const ok = q.includes("addToQueue");
+      return new Response(JSON.stringify({ data: { createPost: ok ? { post: { id: "buf_1" } } : { message: "dueAt not allowed for drafts" } } }), { status: 200 });
+    }));
+    const id = await createBufferDraft({ channelId: "chan_123456", text: 'Line "one"\nLine two', date: "2030-01-01", time: "09:00" });
+    expect(id).toBe("buf_1");
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatch(/customScheduled/);
+    expect(calls[0]).toMatch(/saveToDraft: true/);
+    expect(calls[0]).toContain(JSON.stringify('Line "one"\nLine two'));
+  });
+
+  it("reports a rejected key plainly and refuses a malformed channel id", async () => {
+    process.env.BUFFER_API_KEY = "bad";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+    await expect(createBufferDraft({ channelId: "chan_123456", text: "x", date: "2030-01-01", time: "09:00" })).rejects.toThrow(/rejected the API key/);
+    await expect(createBufferDraft({ channelId: '") { evil }', text: "x", date: "2030-01-01", time: "09:00" })).rejects.toBeInstanceOf(BufferError);
+  });
+});

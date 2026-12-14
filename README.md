@@ -61,6 +61,10 @@ Fonts: EB Garamond, Crimson Pro, Source Serif 4, Lora and Source Sans 3 are bund
 
 **Updating an existing install:** `npm install`, then `npm run build` and `npm start` as usual. `npm start` and `npm run dev` now apply database updates automatically (`prisma migrate deploy`).
 
+## Social Media workspace
+
+Switch between **Editor** and **Social Media** at the top of the sidebar. The social desk drafts 4–5 post ideas a day for the book, each as a TikTok video script and a Facebook graphic + caption, in the brand voice set in Library (pro-Black by default). Quotes are checked word for word against the manuscript, spoiler zones are never touched, and nothing posts or spends money without approval. Open it on a phone at `http://<computer's address>:3100/social`. Details: [docs/SOCIAL.md](docs/SOCIAL.md).
+
 ## Single-author mode (no login)
 
 The app currently has **no sign-in**; everything belongs to one owner account created automatically. Data is still stored per user, so accounts can be switched back on later. **Do not put it on a public URL as-is.** Anyone who can reach it can read your manuscripts. Run it locally, or behind a private network or host-level password (e.g. your hosting provider's access protection). The app listens on your home network so any phone, tablet or computer on the same Wi-Fi can use it: open the "Other devices" address that `npm start` prints, such as http://192.168.1.20:3100 (on this computer, http://localhost:3100 also works). The first time, Windows may ask whether to allow Node.js through the firewall: choose **Private networks** only. Anyone on your Wi-Fi can open the app, so keep guests on a guest network if that matters. Never forward the port on your router. Outside websites still can't reach it: the app refuses host names an outside site could control (DNS-rebinding protection) and refuses changes coming from other websites (cross-site request protection).
