@@ -119,10 +119,10 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
           group.length > 1 ? (
             <div key={group[0].ideaId} className="space-y-2 rounded-2xl border border-dashed border-[var(--color-line)] p-2">
               <p className="px-2 text-xs muted">One idea, drafted for TikTok and Facebook. Approve each version on its own.</p>
-              {group.map((p) => <PostCard key={p.id} post={toPostView(p)} images={imageViews} bookTitle={desk.bookTitle} bufferReady={bufferReady} />)}
+              {group.map((p) => <PostCard key={p.id} post={toPostView(p)} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady} />)}
             </div>
           ) : (
-            <PostCard key={group[0].id} post={toPostView(group[0])} images={imageViews} bookTitle={desk.bookTitle} bufferReady={bufferReady} />
+            <PostCard key={group[0].id} post={toPostView(group[0])} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady} />
           )
         )}
         {posts.length > 0 && day >= today && liveIdeas < desk.postsPerDay && !running && (

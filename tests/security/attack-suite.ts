@@ -255,6 +255,17 @@ async function main() {
       const r = await req(`/api/social/images/${encodeURIComponent(id)}`);
       check(r.status === 404, `unknown image id ${JSON.stringify(id)} is a 404`, String(r.status));
     }
+    // Manuscript upload from the Social desk.
+    const projectsBefore = await db.project.count();
+    const mCross = await req("/api/social/manuscript", { method: "POST", body: imgForm("book.txt", "Chapter One\n\nHello."), headers: { Origin: "https://evil.example" } });
+    check(mCross.status === 403, "cross-site manuscript upload refused", String(mCross.status));
+    const mBad = await req("/api/social/manuscript", { method: "POST", body: imgForm("book.docx", PNG) });
+    check(mBad.status === 422, "a non-DOCX file named .docx is refused", String(mBad.status));
+    const mNone = await req("/api/social/manuscript", { method: "POST", body: new FormData() });
+    check(mNone.status === 400, "manuscript upload with no file is a 400", String(mNone.status));
+    const mJson = await req("/api/social/manuscript", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    check(mJson.status === 400, "non-multipart manuscript upload is a 400, not a 500", String(mJson.status));
+    check((await db.project.count()) === projectsBefore, "refused manuscript uploads leave no half-made book behind");
   }
 
   await db.project.delete({ where: { id: P } }).catch(() => undefined);

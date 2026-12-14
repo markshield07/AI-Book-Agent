@@ -13,6 +13,8 @@ import { sniffImage, addStyleImages, ImageError } from "@/lib/social/images";
 import { createBufferDraft, BufferError } from "@/lib/social/buffer";
 import { addDays, todayKey, weekStart, isDateKey } from "@/lib/social/dates";
 import { imageForPost } from "@/components/social/pickImage";
+import { uploadDeskManuscript } from "@/lib/social/manuscript";
+import { scenesFromBeats, sceneAt } from "@/components/social/timeline";
 import { imageMessage, parseCliOutput } from "@/lib/ai/claude-code";
 import sharp from "sharp";
 
@@ -400,6 +402,52 @@ describe("style images", () => {
     expect(imageForPost({ id: "p2", ideaId: "idea-7", imageId: "" }, imgs)).toBe(tt);
     expect(imageForPost({ id: "p2", ideaId: "idea-7", imageId: "gone" }, imgs)).toBe(tt);
     expect(imageForPost({ id: "p1", ideaId: "", imageId: "" }, [])).toBeUndefined();
+  });
+});
+
+describe("manuscript upload from the Social desk", () => {
+  it("makes a book in the Editor, links it for quotes", async () => {
+    const u = await db.user.create({ data: { email: `ms-${Date.now()}@test.local`, name: "Mark", passwordHash: "" } });
+    const desk = await getOrCreateDesk(u.id);
+    await db.socialDesk.update({ where: { id: desk.id }, data: { bookTitle: "Collateral Hearts", authorName: "A. Author" } });
+    const r = await uploadDeskManuscript(u.id, desk.id, { name: "Collateral_Hearts_final.txt", type: "text/plain", data: Buffer.from(BOOK) });
+    expect(r).toMatchObject({ title: "Collateral Hearts", chapters: 3 });
+    const d = await db.socialDesk.findUniqueOrThrow({ where: { id: desk.id } });
+    expect(d.projectId).toBe(r.projectId);
+    expect((await db.project.findUniqueOrThrow({ where: { id: r.projectId } })).authorName).toBe("A. Author");
+    expect((await loadBook(d, [])).length).toBe(3);
+  });
+
+  it("leaves nothing behind when the file can't be read", async () => {
+    const u = await db.user.create({ data: { email: `ms-bad-${Date.now()}@test.local`, name: "Mark", passwordHash: "" } });
+    const desk = await getOrCreateDesk(u.id);
+    await expect(uploadDeskManuscript(u.id, desk.id, { name: "book.docx", type: "application/octet-stream", data: Buffer.from("not a docx") })).rejects.toThrow();
+    expect(await db.project.count({ where: { userId: u.id } })).toBe(0);
+    expect((await db.socialDesk.findUniqueOrThrow({ where: { id: desk.id } })).projectId).toBeNull();
+  });
+});
+
+describe("TikTok video preview timing", () => {
+  it("reads the timings Claude writes and gives untimed shots 3 seconds each", () => {
+    expect(scenesFromBeats(["0:00-0:03 Face to camera", "0:03-0:10 Tell them why", "0:10-0:17 Hold up the book"])).toEqual([
+      { start: 0, end: 3, text: "Face to camera" },
+      { start: 3, end: 10, text: "Tell them why" },
+      { start: 10, end: 17, text: "Hold up the book" },
+    ]);
+    expect(scenesFromBeats(["0-3s: hook text over the cover", "3-8s: mood footage", 'End: cover + "Free on KU"'])).toEqual([
+      { start: 0, end: 3, text: "hook text over the cover" },
+      { start: 3, end: 8, text: "mood footage" },
+      { start: 8, end: 11, text: 'End: cover + "Free on KU"' },
+    ]);
+    expect(scenesFromBeats(["Author at the desk", "", "Laptop"])).toEqual([
+      { start: 0, end: 3, text: "Author at the desk" },
+      { start: 3, end: 6, text: "Laptop" },
+    ]);
+    // Overlapping or backwards timings never run the clock backwards.
+    const odd = scenesFromBeats(["0-5s a", "2-4s b"]);
+    expect(odd[1]).toEqual({ start: 5, end: 7, text: "b" });
+    expect(sceneAt(odd, 6).text).toBe("b");
+    expect(sceneAt(odd, 99).text).toBe("b");
   });
 });
 
