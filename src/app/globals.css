@@ -49,13 +49,14 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 }
 .note-mark { background: var(--color-note-bg); border-bottom: 2px solid var(--color-note); }
 
-/* Social Media workspace: goal colours (reviews gold, sales rose, followers blue). */
-:root { --color-social: #c2124f; }
-.goal-reviews { color: #8a560c; background: #fbefd9; }
-.goal-sales { color: #b0103f; background: #fde4ec; }
-.goal-followers { color: #2a4fb8; background: #e4ebff; }
+/* Social Media workspace: same palette as the Editor. Goal tags: reviews gold, sales brown, followers slate.
+   The tile-* gradients stay bright on purpose: they preview the post graphics (GraphicMaker), not the app. */
+:root { --color-social: var(--color-accent); }
+.goal-reviews { color: var(--color-note); background: var(--color-note-bg); }
+.goal-sales { color: var(--color-accent); background: var(--color-accent-soft); }
+.goal-followers { color: #3d5a6c; background: #e4edf1; }
 .tile-reviews { background: linear-gradient(160deg, #f2b33d, #a8580f); }
 .tile-sales { background: linear-gradient(160deg, #ff7a45, #c2124f); }
 .tile-followers { background: linear-gradient(160deg, #6d8dff, #5b2bb5); }
-.blank { background: #fbefd9; color: #6b4307; border-radius: 4px; padding: 0 3px; }
-@utility btn-social { @apply btn bg-[var(--color-social)] text-white hover:brightness-110; }
+.blank { background: var(--color-note-bg); color: var(--color-note); border-radius: 4px; padding: 0 3px; }
+@utility btn-social { @apply btn-accent; }

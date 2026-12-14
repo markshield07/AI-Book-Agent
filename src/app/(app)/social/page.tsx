@@ -8,6 +8,7 @@ import { bufferConfigured } from "@/lib/social/buffer";
 import { weekSpend } from "@/lib/social/results";
 import { STARTER_COUNT } from "@/lib/social/starter";
 import { ActionForm } from "@/components/ActionForm";
+import { Stat } from "@/components/Stat";
 import { PostCard } from "@/components/social/PostCard";
 import { AutoRefresh } from "@/components/social/AutoRefresh";
 import { requestDraftsAction, loadStarterAction } from "./actions";
@@ -38,25 +39,16 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
   const title = desk.bookTitle || "Your book";
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pb-28 pt-6 md:px-6 md:pb-10">
+    <main className="mx-auto w-full max-w-3xl px-6 py-10">
       {running && <AutoRefresh />}
-      <header className="rounded-2xl bg-gradient-to-br from-[#7a0f3d] via-[#d4145a] to-[#ff7a45] p-5 text-white">
-        <p className="text-sm opacity-90">Social desk · week of {dayLabel(monday).long.replace(/^\w+, /, "")}</p>
-        <h1 className="mt-1 font-serif text-3xl leading-tight">{title}</h1>
-        <div className="mt-4 grid grid-cols-4 gap-2 text-center">
-          {[
-            [count("draft"), "To review"],
-            [count("approved") + count("posted"), "Approved"],
-            [count("rejected"), "Rejected"],
-            [`$${Math.max(0, desk.weeklyAdCap - spent)}`, "Ads left"],
-          ].map(([v, l]) => (
-            <div key={String(l)} className="rounded-xl bg-white/15 px-2 py-2">
-              <p className="text-xl font-semibold tabular-nums">{v}</p>
-              <p className="text-xs opacity-90">{l}</p>
-            </div>
-          ))}
-        </div>
-      </header>
+      <h1 className="font-serif text-3xl">{title}</h1>
+      <p className="mt-1 muted">Social desk · week of {dayLabel(monday).long.replace(/^\w+, /, "")}. Approve, edit or reject each draft.</p>
+      <section className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="This week">
+        <Stat label="To review" value={count("draft")} />
+        <Stat label="Approved" value={count("approved") + count("posted")} />
+        <Stat label="Rejected" value={count("rejected")} />
+        <Stat label="Ads left" value={`$${Math.max(0, desk.weeklyAdCap - spent)}`} />
+      </section>
 
       {!desk.bookTitle && !desk.projectId && (
         <div className="card mt-4 p-4 text-sm">
@@ -66,7 +58,7 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
         </div>
       )}
 
-      <div className="mt-4 flex items-center justify-between gap-2 text-sm">
+      <div className="mt-6 flex items-center justify-between gap-2 text-sm">
         <Link className="btn-ghost" href={`/social?day=${addDays(monday, -7)}`} aria-label="Previous week">←</Link>
         <div className="flex gap-2 overflow-x-auto py-1" role="group" aria-label="Day">
           {days.map((d) => {

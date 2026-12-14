@@ -9,7 +9,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { PostedList } from "@/components/social/PostedList";
 import { saveSnapshotAction, applyMixAction } from "../actions";
 
-const GOAL_BAR: Record<Goal, string> = { reviews: "#d6941f", sales: "#d4145a", followers: "#4f6fe0" };
+const GOAL_BAR: Record<Goal, string> = { reviews: "#b08a2e", sales: "#7a4b2a", followers: "#55788b" };
 
 function label(key: string) {
   if (key in GOAL_LABEL) return GOAL_LABEL[key as Goal];
@@ -58,8 +58,9 @@ export default async function ResultsPage() {
   const total = week.length || 1;
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pb-28 pt-6 md:px-6 md:pb-10">
+    <main className="mx-auto w-full max-w-3xl px-6 py-10">
       <h1 className="font-serif text-3xl">Results</h1>
+      <p className="mt-1 muted">How the book and the posts are doing, and what to post more of.</p>
 
       <section className="card mt-4 grid grid-cols-2 gap-4 p-5 sm:grid-cols-3">
         {[
