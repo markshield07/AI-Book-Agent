@@ -67,11 +67,24 @@ async function main() {
   await page.getByLabel("Add style images").setInputFiles(img);
   await page.locator('img[alt="style.png"]').waitFor();
   check(true, "style image uploaded and shown");
+  await page.getByLabel("Upload the manuscript").setInputFiles({
+    name: "Collateral Hearts.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Chapter One\n\n\u201cYou don't get to page me at two in the morning and act like nothing happened,\u201d Nia said.\n\nChapter Two\n\nThe block was quiet on Sundays, burned CDs spinning in every other car.\n"),
+  });
+  await page.getByText(/Uploaded and linked: 2 chapters/).waitFor({ timeout: 30_000 });
+  await page.getByText(/2 chapters, \d+ words\. Quotes are checked/).waitFor();
+  check(true, "manuscript uploaded from the Social desk and linked");
   await shot("02-library");
 
   // Draft today's posts (the worker writes them in the background).
   await page.getByRole("navigation", { name: "Social media tabs" }).getByRole("link", { name: "Approve" }).click();
   await page.waitForURL(/\/social$/);
+  // Work on tomorrow, so approving never runs into a time that has already passed today.
+  const tmr = new Date();
+  tmr.setDate(tmr.getDate() + 1);
+  const tomorrow = `${tmr.getFullYear()}-${String(tmr.getMonth() + 1).padStart(2, "0")}-${String(tmr.getDate()).padStart(2, "0")}`;
+  await page.goto(`${BASE}/social?day=${tomorrow}`);
   const draftBtn = page.getByRole("button", { name: "Draft posts for this day" });
   if (await draftBtn.count()) await draftBtn.click();
   await page.locator("article").first().waitFor({ timeout: 60_000 });
@@ -81,6 +94,29 @@ async function main() {
   check(n >= 2 && n % 2 === 0, `drafts appeared, each idea for TikTok and Facebook (${n} posts)`);
   check(await page.getByText("One idea, drafted for TikTok and Facebook").first().isVisible(), "versions of an idea are grouped");
   await shot("03-drafts");
+
+  // Previews: tap a post to see it as it would look on TikTok (playing) and on Facebook.
+  await cards.nth(0).getByRole("button", { name: /Preview the TikTok post/ }).click();
+  const ttDialog = page.getByRole("dialog", { name: "TikTok preview" });
+  await ttDialog.waitFor();
+  const clock = ttDialog.getByText(/original sound · \d+:\d\d \/ \d+:\d\d/);
+  const t0 = await clock.textContent();
+  await page.waitForTimeout(2200);
+  check(t0 !== (await clock.textContent()), "TikTok preview plays (the clock moves)");
+  check(await ttDialog.getByText(/Shot \d+ of \d+/).isVisible(), "TikTok preview shows the current shot");
+  await shot("03b-tiktok-preview");
+  await page.keyboard.press("Escape");
+  await ttDialog.waitFor({ state: "detached" });
+  await cards.nth(1).getByRole("button", { name: "Preview", exact: true }).click();
+  const fbDialog = page.getByRole("dialog", { name: "Facebook preview" });
+  await fbDialog.waitFor();
+  const fbImg = fbDialog.locator("img").first();
+  await fbImg.waitFor();
+  check(((await fbImg.getAttribute("src")) ?? "").startsWith("data:image/png"), "Facebook preview shows the graphic");
+  check(await fbDialog.getByText("Like", { exact: true }).isVisible(), "Facebook preview looks like a feed post");
+  await shot("03c-facebook-preview");
+  await fbDialog.getByRole("button", { name: "Close" }).click();
+  await fbDialog.waitFor({ state: "detached" });
 
   // Approve the first TikTok version, reject the next post, edit one.
   const first = cards.nth(0);
@@ -125,6 +161,13 @@ async function main() {
   // State survives a reload (saved on the server, not the phone).
   await page.reload();
   check((await page.locator("article").nth(0).getByText(/^Approved ·/).count()) === 1, "approval saved on the server");
+
+  // Approved posts wait in the posting queue for their day and time.
+  await page.getByRole("navigation", { name: "Social media tabs" }).getByRole("link", { name: "Queue" }).click();
+  await page.waitForURL(/\/social\/queue$/);
+  check((await page.locator("article").count()) >= 1, "approved post is in the posting queue");
+  check(await page.getByRole("heading", { level: 2 }).first().isVisible(), "queue is grouped by day");
+  await shot("04b-queue");
 
   await page.getByRole("navigation", { name: "Social media tabs" }).getByRole("link", { name: "Ads" }).click();
   await page.waitForURL(/\/social\/ads$/);

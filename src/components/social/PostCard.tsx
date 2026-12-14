@@ -8,9 +8,16 @@ import { GraphicMaker } from "./GraphicMaker";
 import { MetricsForm } from "./MetricsForm";
 import type { PostView, StyleImageView } from "./types";
 import { imageForPost } from "./pickImage";
+import { PostPreview } from "./PostPreview";
 
-export function PostCard({ post, images, bookTitle, bufferReady }: { post: PostView; images: StyleImageView[]; bookTitle: string; bufferReady: boolean }) {
+const shortDay = (key: string) => {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+};
+
+export function PostCard({ post, images, bookTitle, authorName = "", bufferReady }: { post: PostView; images: StyleImageView[]; bookTitle: string; authorName?: string; bufferReady: boolean }) {
   const [editing, setEditing] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [panel, setPanel] = useState<"" | "graphic" | "numbers">("");
   const [msg, setMsg] = useState<{ error?: string; message?: string }>();
   const [pending, start] = useTransition();
@@ -23,14 +30,19 @@ export function PostCard({ post, images, bookTitle, bufferReady }: { post: PostV
     start(async () => {
       const r = await fn();
       setMsg(r?.error ? r : undefined);
-      if (r?.message && !r.error && /Buffer/.test(r.message)) setMsg(r);
+      if (r?.message && !r.error && /Buffer|[Qq]ueued/.test(r.message)) setMsg(r);
     });
 
   const script = tt ? `${post.headline}\n\nShot list:\n${post.beats.map((b, i) => `${i + 1}. ${b}`).join("\n")}\n\nCaption:\n${post.caption}` : post.caption;
 
   return (
     <article className={`card grid grid-cols-[76px_minmax(0,1fr)] gap-4 p-4 sm:grid-cols-[96px_minmax(0,1fr)] ${post.status === "rejected" ? "opacity-60" : ""} ${post.status === "approved" || post.status === "posted" ? "border-emerald-300" : ""}`}>
-      <div className={`relative flex items-end self-start overflow-hidden rounded-lg p-2 text-[12px] font-semibold leading-tight text-white ${image ? "bg-stone-800" : `tile-${post.goal}`} ${tt ? "aspect-[9/16]" : "aspect-square"}`}>
+      <button
+        type="button"
+        onClick={() => setPreviewing(true)}
+        aria-label={`Preview the ${PLATFORM_LABEL[post.platform]} post`}
+        className={`group relative flex items-end self-start overflow-hidden rounded-lg p-2 text-left text-[12px] font-semibold leading-tight text-white ${image ? "bg-stone-800" : `tile-${post.goal}`} ${tt ? "aspect-[9/16]" : "aspect-square"}`}
+      >
         {image && (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -40,7 +52,8 @@ export function PostCard({ post, images, bookTitle, bufferReady }: { post: PostV
         )}
         <span className="absolute left-1.5 top-1.5 z-10 rounded bg-black/40 px-1.5 text-[10px]">{PLATFORM_LABEL[post.platform]}</span>
         <span className="relative z-10 line-clamp-6"><Blanks text={post.headline} /></span>
-      </div>
+        <span className="absolute right-1.5 top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-[10px]" aria-hidden>{tt ? "▶" : "⤢"}</span>
+      </button>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2 text-sm muted">
           <span className={`rounded-full px-2 py-0.5 text-xs font-semibold goal-${post.goal}`}>{GOAL_LABEL[post.goal]}</span>
@@ -102,7 +115,7 @@ export function PostCard({ post, images, bookTitle, bufferReady }: { post: PostV
               )}
               {post.status === "approved" && (
                 <>
-                  <span className="text-sm font-semibold text-emerald-700">Approved · {formatTime(post.time)}</span>
+                  <span className="text-sm font-semibold text-emerald-700">Approved · queued {shortDay(post.date)}, {formatTime(post.time)}</span>
                   <CopyButton text={script} label={tt ? "Copy script" : "Copy caption"} className="btn-ghost min-h-11" />
                   {bufferReady && !post.bufferPostId && (
                     <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => sendToBufferAction(post.id))}>Send to Buffer</button>
@@ -126,6 +139,7 @@ export function PostCard({ post, images, bookTitle, bufferReady }: { post: PostV
                   <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "undo"))}>Undo</button>
                 </>
               )}
+              <button className="btn-ghost min-h-11" onClick={() => setPreviewing(true)}>{tt ? "Play preview" : "Preview"}</button>
               {!tt && post.status !== "rejected" && (
                 <button className="btn-ghost min-h-11" onClick={() => setPanel(panel === "graphic" ? "" : "graphic")}>{panel === "graphic" ? "Hide graphic" : "Make graphic"}</button>
               )}
@@ -139,6 +153,7 @@ export function PostCard({ post, images, bookTitle, bufferReady }: { post: PostV
           <GraphicMaker text={post.headline} footer={`${bookTitle || "Read it now"} · Free on Kindle Unlimited`} goal={post.goal} images={images} defaultImageId={image?.id ?? ""} filename={`${post.date}-${post.kind.replace(/[^\w]+/g, "-").toLowerCase()}.png`} />
         )}
         {panel === "numbers" && <MetricsForm post={post} onDone={() => setPanel("")} />}
+        {previewing && <PostPreview post={post} image={image} bookTitle={bookTitle} authorName={authorName} onClose={() => setPreviewing(false)} />}
       </div>
     </article>
   );

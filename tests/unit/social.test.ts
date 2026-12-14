@@ -13,6 +13,9 @@ import { sniffImage, addStyleImages, ImageError } from "@/lib/social/images";
 import { createBufferDraft, BufferError } from "@/lib/social/buffer";
 import { addDays, todayKey, weekStart, isDateKey } from "@/lib/social/dates";
 import { imageForPost } from "@/components/social/pickImage";
+import { uploadDeskManuscript } from "@/lib/social/manuscript";
+import { queueDate, queueApprovedPost } from "@/lib/social/queue";
+import { scenesFromBeats, sceneAt } from "@/components/social/timeline";
 import { imageMessage, parseCliOutput } from "@/lib/ai/claude-code";
 import sharp from "sharp";
 
@@ -403,6 +406,52 @@ describe("style images", () => {
   });
 });
 
+describe("manuscript upload from the Social desk", () => {
+  it("makes a book in the Editor, links it for quotes", async () => {
+    const u = await db.user.create({ data: { email: `ms-${Date.now()}@test.local`, name: "Mark", passwordHash: "" } });
+    const desk = await getOrCreateDesk(u.id);
+    await db.socialDesk.update({ where: { id: desk.id }, data: { bookTitle: "Collateral Hearts", authorName: "A. Author" } });
+    const r = await uploadDeskManuscript(u.id, desk.id, { name: "Collateral_Hearts_final.txt", type: "text/plain", data: Buffer.from(BOOK) });
+    expect(r).toMatchObject({ title: "Collateral Hearts", chapters: 3 });
+    const d = await db.socialDesk.findUniqueOrThrow({ where: { id: desk.id } });
+    expect(d.projectId).toBe(r.projectId);
+    expect((await db.project.findUniqueOrThrow({ where: { id: r.projectId } })).authorName).toBe("A. Author");
+    expect((await loadBook(d, [])).length).toBe(3);
+  });
+
+  it("leaves nothing behind when the file can't be read", async () => {
+    const u = await db.user.create({ data: { email: `ms-bad-${Date.now()}@test.local`, name: "Mark", passwordHash: "" } });
+    const desk = await getOrCreateDesk(u.id);
+    await expect(uploadDeskManuscript(u.id, desk.id, { name: "book.docx", type: "application/octet-stream", data: Buffer.from("not a docx") })).rejects.toThrow();
+    expect(await db.project.count({ where: { userId: u.id } })).toBe(0);
+    expect((await db.socialDesk.findUniqueOrThrow({ where: { id: desk.id } })).projectId).toBeNull();
+  });
+});
+
+describe("TikTok video preview timing", () => {
+  it("reads the timings Claude writes and gives untimed shots 3 seconds each", () => {
+    expect(scenesFromBeats(["0:00-0:03 Face to camera", "0:03-0:10 Tell them why", "0:10-0:17 Hold up the book"])).toEqual([
+      { start: 0, end: 3, text: "Face to camera" },
+      { start: 3, end: 10, text: "Tell them why" },
+      { start: 10, end: 17, text: "Hold up the book" },
+    ]);
+    expect(scenesFromBeats(["0-3s: hook text over the cover", "3-8s: mood footage", 'End: cover + "Free on KU"'])).toEqual([
+      { start: 0, end: 3, text: "hook text over the cover" },
+      { start: 3, end: 8, text: "mood footage" },
+      { start: 8, end: 11, text: 'End: cover + "Free on KU"' },
+    ]);
+    expect(scenesFromBeats(["Author at the desk", "", "Laptop"])).toEqual([
+      { start: 0, end: 3, text: "Author at the desk" },
+      { start: 3, end: 6, text: "Laptop" },
+    ]);
+    // Overlapping or backwards timings never run the clock backwards.
+    const odd = scenesFromBeats(["0-5s a", "2-4s b"]);
+    expect(odd[1]).toEqual({ start: 5, end: 7, text: "b" });
+    expect(sceneAt(odd, 6).text).toBe("b");
+    expect(sceneAt(odd, 99).text).toBe("b");
+  });
+});
+
 describe("Claude Code output with images", () => {
   it("sends images as content blocks and reads the result record from stream output", () => {
     const line = JSON.parse(imageMessage("Describe these", [{ mime: "image/jpeg", data: "AAAA" }]));
@@ -443,6 +492,45 @@ describe("Buffer hand-off", () => {
     expect(calls[0]).toMatch(/customScheduled/);
     expect(calls[0]).toMatch(/saveToDraft: true/);
     expect(calls[0]).toContain(JSON.stringify('Line "one"\nLine two'));
+  });
+
+  // Mark (2026-12-14): approving a post must put it in the queue to be posted.
+  it("approving queues a post for its day, or tomorrow if its time has passed, and hands it to Buffer when connected", async () => {
+    const now = new Date(2030, 0, 7, 13, 30); // Monday 1:30 PM local
+    expect(queueDate("2030-01-10", "09:00", now)).toBe("2030-01-10"); // Thursday stays Thursday
+    expect(queueDate("2030-01-07", "18:00", now)).toBe("2030-01-07"); // later today stays today
+    expect(queueDate("2030-01-07", "13:40", now)).toBe("2030-01-08"); // too close: tomorrow
+    expect(queueDate("2030-01-07", "09:00", now)).toBe("2030-01-08"); // passed: tomorrow
+    expect(queueDate("2030-01-02", "09:00", now)).toBe("2030-01-08"); // last week: tomorrow
+
+    const { desk, user } = await setup("queue");
+    await db.socialDesk.update({ where: { id: desk.id }, data: { bufferFacebookChannel: "chan_fb123", bufferTiktokChannel: "" } });
+    const make = (platform: string, date: string) =>
+      db.socialPost.create({ data: { deskId: desk.id, date, time: "09:00", platform, goal: "sales", kind: "Test", headline: "H", caption: "C", status: "approved" }, include: { desk: true } });
+    // No Buffer key: queued only.
+    const a = await make("facebook", "2030-01-02");
+    expect(await queueApprovedPost(a, user.id, now)).toEqual({ date: "2030-01-08", moved: true, buffer: "off" });
+    expect((await db.socialPost.findUniqueOrThrow({ where: { id: a.id } })).date).toBe("2030-01-08");
+    // Buffer connected: sent for the queued day and time; TikTok has no channel, so it's only queued.
+    process.env.BUFFER_API_KEY = "test-key";
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)).query);
+      return new Response(JSON.stringify({ data: { createPost: { post: { id: "buf_9" } } } }), { status: 200 });
+    }));
+    const b = await make("facebook", "2030-01-10");
+    expect(await queueApprovedPost(b, user.id, now)).toEqual({ date: "2030-01-10", moved: false, buffer: "sent" });
+    expect((await db.socialPost.findUniqueOrThrow({ where: { id: b.id } })).bufferPostId).toBe("buf_9");
+    expect(sent[0]).toContain(new Date(2030, 0, 10, 9, 0).toISOString());
+    const c = await make("tiktok", "2030-01-10");
+    expect((await queueApprovedPost(c, user.id, now)).buffer).toBe("off");
+    // Buffer refusing doesn't undo the approval; the reason is kept on the post.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+    const d = await make("facebook", "2030-01-10");
+    expect((await queueApprovedPost(d, user.id, now)).buffer).toBe("failed");
+    const dd = await db.socialPost.findUniqueOrThrow({ where: { id: d.id } });
+    expect(dd.status).toBe("approved");
+    expect(dd.bufferError).toMatch(/rejected the API key/);
   });
 
   it("reports a rejected key plainly and refuses a malformed channel id", async () => {

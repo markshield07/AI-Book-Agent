@@ -37,3 +37,10 @@ Replying to comments and engaging with other Black authors' and readers' content
 
 ## Code
 `src/lib/social/*` (planning, writer, guards, queue, results, Buffer, starter week, images), `src/app/(app)/social/*` (pages and server actions), `src/components/social/*`, `src/components/WorkspaceNav.tsx`, `src/app/api/social/images/*`. Tests: `tests/unit/social.test.ts`, the "Social Media workspace" section of the attack suite, and `tests/e2e/social-workflow.ts` (`npm run test:e2e:social`).
+
+## Previews, the queue and the manuscript
+
+- **Preview:** tap a post's picture (or Preview / Play preview) to see it as a Facebook feed post with its graphic, or as a playable vertical video preview of the TikTok script.
+- **Queue:** approving a post puts it in the Queue tab for its planned day and time. If that time has already passed (or is less than 15 minutes away), it moves to the next day at the same time. With Buffer connected, the post is also sent to Buffer for that time (as a draft, so the graphic or video can be attached there).
+- **Manuscript:** Library can upload the manuscript directly (DOCX, TXT or Markdown). It becomes a book in the Editor and is linked for quotes.
+- **Time zone:** days and times follow the server's time zone. On Render, `TZ=America/Los_Angeles` is set in render.yaml.
