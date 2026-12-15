@@ -62,9 +62,10 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
           <span className={`rounded-full px-2 py-0.5 text-xs font-semibold goal-${post.goal}`}>{GOAL_LABEL[post.goal]}</span>
           <span>{formatTime(post.time)}</span>
           {post.edited && <span>· edited</span>}
-          {post.quote && <span title={post.quote}>· quote checked against chapter {post.quoteChapter}</span>}
+          {post.quote && <span className="rounded-full border border-[var(--color-line)] bg-white px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)]">From the book · ch. {post.quoteChapter}</span>}
         </div>
         <h3 className="mt-1 font-medium">{post.kind}</h3>
+        {post.quote && <blockquote className="mt-1 border-l-2 border-[var(--color-social)] pl-2 text-sm italic">{post.quote}</blockquote>}
 
         {editing ? (
           <form

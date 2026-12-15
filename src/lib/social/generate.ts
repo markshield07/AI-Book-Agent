@@ -7,7 +7,7 @@ import { db, writeTransaction } from "../db";
 import { audit } from "../audit";
 import { ProviderError } from "../ai/types";
 import { loadBook, excerptForDay, spoilerTerms, verifyQuote, findSpoilerTerm, quotedSpans, normalizeText, type BookChapter } from "./book";
-import { getSocialWriter, type RawDraft, type Slot, type SocialWriter } from "./writer";
+import { getSocialWriter, pickLines, RulesSocialWriter, type DraftRequest, type RawDraft, type Slot, type SocialWriter } from "./writer";
 import { CAPTION_LIMIT, DEFAULT_SLOTS, GOALS, BOOST_MIN, BOOST_MAX, type Goal, type Platform } from "./constants";
 import { addDays, isDateKey, parseDateKey, todayKey } from "./dates";
 import { learningSummary } from "./results";
@@ -53,7 +53,14 @@ export function markQuoteSlots(slots: Slot[], hasBook: boolean): Slot[] {
   const want = slots.length >= 4 ? 2 : 1;
   const order = [...slots].sort((a, b) => rank(a.goal) - rank(b.goal) || a.slot - b.slot).filter((sl) => sl.goal !== "reviews" || slots.length === 1);
   const pick = new Set(order.slice(0, want).map((sl) => sl.slot));
-  return slots.map((sl) => (pick.has(sl.slot) ? { ...sl, quote: true } : sl));
+  // Mark (2026-12-15): one or two book excerpts a day sell the book; the other posts are about
+  // the author or ask for reviews. So the excerpts carry the sales goal and the rest don't.
+  let flip = 0;
+  return slots.map((sl): Slot => {
+    if (pick.has(sl.slot)) return { ...sl, goal: "sales", quote: true };
+    if (sl.goal === "sales") return { ...sl, goal: flip++ % 2 === 0 ? "followers" : "reviews" };
+    return sl;
+  });
 }
 const rank = (g: Goal) => (g === "sales" ? 0 : g === "followers" ? 1 : 2);
 
@@ -124,7 +131,7 @@ export async function generateDrafts(deskId: string, date: string, writer: Socia
   }
   const images = await db.socialImage.findMany({ where: { deskId }, orderBy: { createdAt: "asc" }, select: { id: true, filename: true, description: true } });
 
-  const { posts } = await writer.draftDay({
+  const request: DraftRequest = {
     date,
     brief: {
       bookTitle: desk.bookTitle || desk.project?.title || "",
@@ -143,20 +150,63 @@ export async function generateDrafts(deskId: string, date: string, writer: Socia
     recentHeadlines: recent.map((r) => r.headline),
     learning: await learningSummary(deskId),
     styleImages: images.map((im, i) => ({ n: i + 1, filename: im.filename, description: im.description })),
-  });
+  };
+  const { posts } = await writer.draftDay(request);
 
   const discarded: DraftResult["discarded"] = [];
   const rows: Parameters<typeof db.socialPost.create>[0]["data"][] = [];
   const used = new Set<number>();
-  for (const d of posts) {
-    const slot = slots.find((s) => s.slot === d.slot);
-    if (!slot || used.has(d.slot)) continue;
-    const c = checkDraft(d, book, terms);
-    if (!c.ok) {
-      discarded.push({ slot: d.slot, reason: c.reason });
-      continue;
+  const accepted: { d: RawDraft; slot: Slot; quoteChapter: number }[] = [];
+  const consider = (list: RawDraft[], pool: Slot[]) => {
+    for (const d of list) {
+      const slot = pool.find((s) => s.slot === d.slot);
+      if (!slot || used.has(d.slot)) continue;
+      const c = checkDraft(d, book, terms);
+      // A slot that must quote the book only counts if it really carries a verified quote.
+      const ok = c.ok && (!slot.quote || c.quoteChapter > 0);
+      if (!ok) {
+        discarded.push({ slot: d.slot, reason: c.ok ? "no quote from the book" : c.reason });
+        continue;
+      }
+      used.add(d.slot);
+      accepted.push({ d, slot, quoteChapter: c.ok ? c.quoteChapter : 0 });
     }
-    used.add(d.slot);
+  };
+  consider(posts, slots);
+
+  // Book excerpts are the point of the day: give Claude one more go at quote slots that failed
+  // the word-for-word check, telling it why.
+  const missingQuotes = () => slots.filter((sl) => sl.quote && !used.has(sl.slot));
+  if (missingQuotes().length && writer.name !== "rules") {
+    const retry = missingQuotes();
+    const why = discarded.filter((x) => retry.some((sl) => sl.slot === x.slot)).map((x) => `slot ${x.slot}: ${x.reason}`);
+    try {
+      const again = await writer.draftDay({ ...request, slots: retry, retryNotes: why });
+      consider(again.posts, retry);
+    } catch (e) {
+      console.error("[social] quote retry failed", e instanceof Error ? e.message : e);
+    }
+  }
+  // Still no excerpt: lift a line straight from the book (it can't fail the check) so the day
+  // always has at least one real quote post when a manuscript is linked.
+  if (excerpt.length && !accepted.some((a) => a.slot.quote) && missingQuotes().length) {
+    const slot = missingQuotes()[0];
+    const recentQuotes = new Set((await db.socialPost.findMany({ where: { deskId, quote: { not: "" } }, select: { quote: true }, take: 200, orderBy: { createdAt: "desc" } })).map((p) => normalizeText(p.quote)));
+    const lines = pickLines(excerpt).filter((l) => !findSpoilerTerm(l.text, terms) && !recentQuotes.has(normalizeText(l.text)));
+    if (lines.length) {
+      const line = lines[dayIndex % lines.length];
+      const { posts: lifted } = await new RulesSocialWriter().draftDay({ ...request, excerpt: [{ number: line.chapter, title: "", text: line.text, words: 0, spoiler: false }], slots: [slot] });
+      consider(lifted, [slot]);
+    }
+  }
+
+  // Only report slots that ended up empty (a retried slot that worked isn't a loss).
+  const lost = discarded.filter((x, i) => !used.has(x.slot) && discarded.findIndex((y) => y.slot === x.slot) === i);
+  discarded.length = 0;
+  discarded.push(...lost);
+
+  for (const { d, slot, quoteChapter } of accepted.sort((a, b) => a.slot.slot - b.slot.slot)) {
+    const c = { quoteChapter };
     const shared = {
       deskId,
       ideaId: randomUUID(),

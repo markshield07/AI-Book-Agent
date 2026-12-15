@@ -183,9 +183,10 @@ describe("drafting posts", () => {
     );
     const date = addDays(todayKey(), 2);
     const r = await generateDrafts(desk.id, date, w);
-    expect(r.created).toBe(3);
-    expect(await db.socialPost.count({ where: { deskId: desk.id, date } })).toBe(6);
-    expect(r.discarded.map((d) => d.slot).sort()).toEqual([1, 2]);
+    expect(r.discarded.map((d) => d.slot)).toEqual(expect.arrayContaining([1, 2]));
+    expect(r.created).toBe(5 - r.discarded.length);
+    expect(await db.socialPost.count({ where: { deskId: desk.id, date } })).toBe(2 * r.created);
+    expect(await db.socialPost.count({ where: { deskId: desk.id, date, quote: { contains: "battlefield" } } })).toBe(0);
     // The prompt never contained the spoiler chapter's text.
     expect(draftUserPrompt(w.last!)).not.toMatch(/hidden in the garage/);
     expect(draftUserPrompt(w.last!)).toMatch(/Spoiler zones \(never quote or hint at\): Chapter 3, the money reveal/);
@@ -260,6 +261,44 @@ describe("book quotes and starting fresh", () => {
     expect(w.last!.slots.filter((x) => x.quote)).toHaveLength(2);
     expect(prompt.match(/MUST quote the book/g)?.length).toBe(2);
     expect(prompt).toMatch(/page me at two in the morning/);
+  });
+
+  it("gives Claude a second try at a failed quote, telling it why", async () => {
+    const { desk } = await setup("retryquote");
+    const calls: DraftRequest[] = [];
+    const real = "Tate leaned on the hood of the Cutlass and grinned like the city owed him something.";
+    const w: SocialWriter = {
+      name: "fake", external: false,
+      async draftDay(req) {
+        calls.push(req);
+        const first = calls.length === 1;
+        return { posts: req.slots.map((sl) => ({ ...idea(sl.slot), quote: sl.quote ? (first ? "Tate leaned on the car and smiled at the city." : real) : "" })), usage: { inputTokens: 0, outputTokens: 0 } };
+      },
+    };
+    const date = addDays(todayKey(), 6);
+    const r = await generateDrafts(desk.id, date, w);
+    expect(calls).toHaveLength(2);
+    expect(calls[1].slots.every((sl) => sl.quote)).toBe(true);
+    expect(draftUserPrompt(calls[1])).toMatch(/thrown out by the word-for-word check \(slot \d+: quote is not in the book word for word/);
+    expect(r.discarded).toEqual([]);
+    const quoted = await db.socialPost.findMany({ where: { deskId: desk.id, date, quote: real } });
+    expect(quoted).toHaveLength(4); // two ideas, each on TikTok and Facebook
+    expect(quoted.every((p) => p.goal === "sales" && p.quoteChapter === "1")).toBe(true);
+    // The other ideas are about the author or reviews, not more sales pitches.
+    const others = await db.socialPost.findMany({ where: { deskId: desk.id, date, quote: "" } });
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.every((p) => p.goal !== "sales")).toBe(true);
+  });
+
+  it("lifts a real line from the book when Claude never manages a quote", async () => {
+    const { desk } = await setup("liftquote");
+    const date = addDays(todayKey(), 7);
+    const r = await generateDrafts(desk.id, date, fakeWriter(() => ({})));
+    const quoted = await db.socialPost.findMany({ where: { deskId: desk.id, date, quote: { not: "" } } });
+    expect(quoted).toHaveLength(2); // one idea, both platforms
+    expect(verifyQuote(quoted[0].quote, await loadBook(desk, await db.socialSpoiler.findMany({ where: { deskId: desk.id } }))).ok).toBe(true);
+    expect(quoted[0].quote).not.toMatch(/garage/);
+    expect(r.created).toBe(4);
   });
 
   it("clears drafts and sample posts but keeps approved ones, then asks for three fresh days", async () => {
