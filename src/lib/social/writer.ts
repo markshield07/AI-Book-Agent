@@ -37,6 +37,7 @@ export interface DraftRequest {
   recentHeadlines: string[];
   learning: string; // what has worked so far, or ""
   styleImages: StyleImageBrief[]; // the author's style images, numbered from 1
+  retryNotes?: string[]; // why earlier drafts for these slots were thrown out
 }
 
 export interface StyleImageBrief {
@@ -116,6 +117,9 @@ export function draftUserPrompt(r: DraftRequest): string {
     r.styleImages.length
       ? `The author's style images (pick one per idea by number for "image"):\n${r.styleImages.map((im) => `${im.n}. ${im.description || `(not described yet) file "${im.filename}"`}`).join("\n")}`
       : "No style images uploaded yet: set every image to 0.",
+    r.retryNotes?.length
+      ? `Your earlier drafts for these slots were thrown out by the word-for-word check (${r.retryNotes.join("; ")}). This time copy the quote exactly as it appears in ONE paragraph of the excerpt: same words, same punctuation, no "..." to skip words, nothing changed or fixed. Put no other words in quotation marks anywhere.`
+      : "",
     "",
     r.excerpt.length
       ? `Excerpt from the book (safe to quote, spoiler chapters removed):\n${r.excerpt.map((c) => `<chapter number="${c.number}" title="${c.title.replace(/"/g, "'")}">\n${c.text}\n</chapter>`).join("\n")}`
