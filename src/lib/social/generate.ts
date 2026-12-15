@@ -44,6 +44,19 @@ export function planDay(desk: Pick<SocialDesk, "postsPerDay" | "mixReviews" | "m
   return goals.map((goal, i) => ({ slot: i + 1, time: times[i] ?? "19:00", goal }));
 }
 
+/**
+ * With a manuscript linked, one or two ideas a day (two when there are 4+ slots) must be built
+ * on a real line from the book. Sales slots go first, then followers, never review asks.
+ */
+export function markQuoteSlots(slots: Slot[], hasBook: boolean): Slot[] {
+  if (!hasBook || !slots.length) return slots;
+  const want = slots.length >= 4 ? 2 : 1;
+  const order = [...slots].sort((a, b) => rank(a.goal) - rank(b.goal) || a.slot - b.slot).filter((sl) => sl.goal !== "reviews" || slots.length === 1);
+  const pick = new Set(order.slice(0, want).map((sl) => sl.slot));
+  return slots.map((sl) => (pick.has(sl.slot) ? { ...sl, quote: true } : sl));
+}
+const rank = (g: Goal) => (g === "sales" ? 0 : g === "followers" ? 1 : 2);
+
 export type DraftCheck = { ok: true; quoteChapter: number } | { ok: false; reason: string };
 
 function checkVersion(headline: string, caption: string, platform: Platform, nq: string, book: BookChapter[]): string | null {
@@ -86,14 +99,15 @@ export async function generateDrafts(deskId: string, date: string, writer: Socia
   const desk = await db.socialDesk.findUniqueOrThrow({ where: { id: deskId }, include: { spoilers: true, user: true, project: true } });
   const existing = await db.socialPost.findMany({ where: { deskId, date, status: { not: "rejected" } }, select: { time: true, ideaId: true, id: true } });
   const ideas = new Set(existing.map((e) => e.ideaId || e.id)).size;
-  const slots = planDay(desk, date, [...new Set(existing.map((e) => e.time))], ideas);
-  if (!slots.length) return { created: 0, discarded: [] };
+  const planned = planDay(desk, date, [...new Set(existing.map((e) => e.time))], ideas);
+  if (!planned.length) return { created: 0, discarded: [] };
 
   const book = await loadBook(desk, desk.spoilers);
   if (book.length && writer.external && !desk.user.aiConsentAt)
     throw new DraftError("Give permission in Library to send the book to Claude, then press Draft posts again.");
   const dayIndex = Math.floor(+parseDateKey(date) / 86_400_000);
   const excerpt = excerptForDay(book, dayIndex);
+  const slots = markQuoteSlots(planned, excerpt.length > 0);
   const terms = spoilerTerms(desk.spoilers);
   const recent = await db.socialPost.findMany({
     where: { deskId, date: { gte: addDays(date, -14), lte: addDays(date, 7) } },
@@ -152,7 +166,8 @@ export async function generateDrafts(deskId: string, date: string, writer: Socia
       kind: d.kind.slice(0, 60) || "Post",
       quote: d.quote.trim(),
       quoteChapter: c.quoteChapter ? String(c.quoteChapter) : "",
-      imageId: images[d.image - 1]?.id ?? "",
+      // Every idea gets one of the author's images; if Claude skipped it, rotate through the board.
+      imageId: images.length ? (images[d.image - 1] ?? images[(slot.slot - 1 + dayIndex) % images.length]).id : "",
       source: writer.name === "rules" ? "rules" : "claude",
     };
     rows.push({
@@ -176,6 +191,27 @@ export async function generateDrafts(deskId: string, date: string, writer: Socia
   });
   await audit("social.drafts_created", { userId: desk.userId, details: { date, ideas: used.size, discarded } });
   return { created: used.size, discarded };
+}
+
+/**
+ * "Start fresh": removes every draft still waiting for review (including the starter week's
+ * sample posts) and asks for new drafts for today and the next two days. Approved, queued and
+ * posted posts are never touched; rejected Claude drafts stay for the learning loop.
+ */
+export async function clearDraftsAndRedraft(deskId: string, now = new Date()): Promise<{ removed: number; days: string[] }> {
+  const desk = await db.socialDesk.findUniqueOrThrow({ where: { id: deskId } });
+  if (desk.genStatus === "running" || desk.genRequested) throw new DraftError("Claude is writing drafts right now. Try again when it finishes.");
+  const removed = await writeTransaction(async (tx) => {
+    const r = await tx.socialPost.deleteMany({
+      where: { deskId, OR: [{ status: "draft" }, { source: "starter", status: "rejected" }], bufferPostId: "", fbPostId: "" },
+    });
+    return r.count;
+  });
+  const today = todayKey(now);
+  const days = [today, addDays(today, 1), addDays(today, 2)];
+  await requestDrafts(deskId, days);
+  await audit("social.drafts_cleared", { userId: desk.userId, details: { removed, days } });
+  return { removed, days };
 }
 
 // ---------- Background queue (run by the worker) ----------

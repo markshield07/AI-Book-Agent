@@ -13,6 +13,7 @@ export interface Slot {
   slot: number;
   time: string;
   goal: Goal;
+  quote?: boolean; // this idea must be built on a verbatim line from the book
 }
 
 export interface DeskBrief {
@@ -86,7 +87,8 @@ Hard rules, no exceptions:
   - "tiktok": a short video the author films herself. "headline" is the on-screen hook text (one line), "beats" is a shot list of 3 to 6 short lines with timings, and "caption" ends with "Link in bio." when the goal is sales, then 3 to 5 relevant hashtags.
   - "facebook": a square graphic plus a caption. "headline" is the text printed on the graphic (at most 20 words). The caption is warm and conversational and, for sales, says "Link in the comments." (never paste the link). "boost_idea" may suggest 3 to 7 dollars if the post is worth boosting once it does well on its own; otherwise 0.
 - Vary the formats ("kind"): hook quote, POV teaser, character card, nostalgia list, poll, behind the scenes, trend, review ask, thank you, reader question, first lines, tropes, day in the life, shout-out to other Black authors or readers.
-- Style images: when the brief lists the author's style images, pick the one that best fits each idea and put its number in "image" (vary them across the day; 0 only when none is listed). The Facebook graphic is printed on that image, so the headline must suit it, and the TikTok shot list should use it (as the opening frame, a backdrop or a mood shot) and match its look.
+- Book quotes: slots marked "MUST quote the book" have to use a verbatim line from the excerpt. Pick lines with voice, heat or tension that make a stranger want chapter one; never a line from a spoiler zone.
+- Style images: when the brief lists the author's style images, every idea uses one: pick the one that best fits and put its number in "image" (vary them across the day; 0 only when none is listed). The Facebook graphic is printed on that image, so the headline must suit it, and the TikTok shot list should use it (as the opening frame, a backdrop or a mood shot) and match its look.
 - Write exactly one idea per slot, using the slot number and goal you are given.`;
 
 export function draftSystemPrompt(): string {
@@ -105,7 +107,7 @@ export function draftUserPrompt(r: DraftRequest): string {
     "",
     `Posting date: ${r.date}.`,
     "Slots to fill:",
-    ...r.slots.map((s) => `- slot ${s.slot}: ${formatTime(s.time)}, goal ${s.goal} (${GOAL_HINT[s.goal]})`),
+    ...r.slots.map((s) => `- slot ${s.slot}: ${formatTime(s.time)}, goal ${s.goal} (${GOAL_HINT[s.goal]})${s.quote && r.excerpt.length ? ". MUST quote the book: copy one strong, spoiler-free line (or two short sentences) character for character from the excerpt into \"quote\", build the hook around it, and print it on the graphic" : ""}`),
     "",
     r.spoilerLabels.length ? `Spoiler zones (never quote or hint at): ${r.spoilerLabels.join("; ")}` : "Spoiler zones: none set. Still avoid the ending and major twists.",
     r.spoilerTerms.length ? `Forbidden words: ${r.spoilerTerms.join(", ")}` : "",
@@ -162,7 +164,7 @@ export class RulesSocialWriter implements SocialWriter {
     const imgs = req.styleImages;
     const pick = (slot: number) => (imgs.length ? imgs[(slot - 1) % imgs.length].n : 0);
     const posts = req.slots.map((s): RawDraft => {
-      if (s.goal === "sales") {
+      if (s.goal === "sales" || (s.quote && lines.length)) {
         const line = lines.length ? lines[li++ % lines.length] : undefined;
         const hook = line ? line.text : `A Black love story you won't put down.`;
         return {

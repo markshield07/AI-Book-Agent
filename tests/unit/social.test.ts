@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { ingest } from "@/lib/editor/ingest";
 import { getOrCreateDesk } from "@/lib/social/desk";
 import { loadBook, verifyQuote, findSpoilerTerm, excerptForDay, normalizeText, quotedSpans, inSpoilerZone } from "@/lib/social/book";
-import { planGoals, planDay, generateDrafts, requestDrafts, claimDraftRun, runDraftRun, queueDailyDrafts, checkDraft, DraftError } from "@/lib/social/generate";
+import { planGoals, planDay, markQuoteSlots, clearDraftsAndRedraft, generateDrafts, requestDrafts, claimDraftRun, runDraftRun, queueDailyDrafts, checkDraft, DraftError } from "@/lib/social/generate";
 import { RulesSocialWriter, draftUserPrompt, type SocialWriter, type DraftRequest, type RawDraft } from "@/lib/social/writer";
 import { decideBoost, BoostError, recommendMix, normalizeMix, boostCandidates, performanceReport, weekSpend } from "@/lib/social/results";
 import { loadStarterWeek, to24h, STARTER_COUNT } from "@/lib/social/starter";
@@ -238,6 +238,55 @@ describe("drafting posts", () => {
   });
 });
 
+describe("book quotes and starting fresh", () => {
+  it("marks one or two slots a day to quote the book, sales first, never without a manuscript", () => {
+    const five = [
+      { slot: 1, time: "09:00", goal: "reviews" as const },
+      { slot: 2, time: "12:00", goal: "followers" as const },
+      { slot: 3, time: "15:00", goal: "sales" as const },
+      { slot: 4, time: "18:00", goal: "followers" as const },
+      { slot: 5, time: "20:00", goal: "reviews" as const },
+    ];
+    expect(markQuoteSlots(five, true).filter((x) => x.quote).map((x) => x.slot)).toEqual([2, 3]);
+    expect(markQuoteSlots(five.slice(0, 3), true).filter((x) => x.quote).map((x) => x.slot)).toEqual([3]);
+    expect(markQuoteSlots(five, false).some((x) => x.quote)).toBe(false);
+  });
+
+  it("tells Claude which ideas must quote the manuscript", async () => {
+    const { desk } = await setup("mustquote");
+    const w = fakeWriter(() => ({}));
+    await generateDrafts(desk.id, addDays(todayKey(), 5), w);
+    const prompt = draftUserPrompt(w.last!);
+    expect(w.last!.slots.filter((x) => x.quote)).toHaveLength(2);
+    expect(prompt.match(/MUST quote the book/g)?.length).toBe(2);
+    expect(prompt).toMatch(/page me at two in the morning/);
+  });
+
+  it("clears drafts and sample posts but keeps approved ones, then asks for three fresh days", async () => {
+    const { desk } = await setup("fresh");
+    await loadStarterWeek(desk.id, weekStart(todayKey()));
+    const date = addDays(weekStart(todayKey()), 8); // next week, so the starter posts don't fill it
+    await generateDrafts(desk.id, date, new RulesSocialWriter());
+    const keep = await db.socialPost.findFirstOrThrow({ where: { deskId: desk.id, source: "rules" } });
+    await db.socialPost.update({ where: { id: keep.id }, data: { status: "approved" } });
+    const rejected = await db.socialPost.findFirstOrThrow({ where: { deskId: desk.id, source: "rules", status: "draft" } });
+    await db.socialPost.update({ where: { id: rejected.id }, data: { status: "rejected" } });
+    const starterRejected = await db.socialPost.findFirstOrThrow({ where: { deskId: desk.id, source: "starter" } });
+    await db.socialPost.update({ where: { id: starterRejected.id }, data: { status: "rejected" } });
+    await db.socialDesk.update({ where: { id: desk.id }, data: { genStatus: "idle", genRequested: "" } });
+
+    const r = await clearDraftsAndRedraft(desk.id);
+    expect(r.removed).toBe(STARTER_COUNT + 10 - 2);
+    const left = await db.socialPost.findMany({ where: { deskId: desk.id } });
+    expect(left.map((p) => p.id).sort()).toEqual([keep.id, rejected.id].sort());
+    expect((await db.socialDesk.findUniqueOrThrow({ where: { id: desk.id } })).genRequested).toBe(r.days.join(","));
+    expect(r.days).toEqual([todayKey(), addDays(todayKey(), 1), addDays(todayKey(), 2)]);
+    // Not while Claude is in the middle of writing.
+    await expect(clearDraftsAndRedraft(desk.id)).rejects.toBeInstanceOf(DraftError);
+    await db.socialDesk.update({ where: { id: desk.id }, data: { genRequested: "" } });
+  });
+});
+
 describe("starter week", () => {
   it("loads the 30 prototype posts once, Monday to Sunday", async () => {
     const { desk } = await setup("starter");
@@ -372,12 +421,14 @@ describe("style images", () => {
     expect((await db.socialImage.findUniqueOrThrow({ where: { id: b } })).description).toBe("A Black couple laughing in a 2000s car.");
     // The descriptions go into the brief, numbered.
     expect(draftUserPrompt(w.last!)).toMatch(/1\. Golden hour over an LA street\.\n2\. A Black couple laughing/);
-    // Each idea keeps the image it picked, on both versions; a bad number picks none.
+    // Each idea keeps the image it picked, on both versions; a bad number still gets one of the board's images.
     const posts = await db.socialPost.findMany({ where: { deskId: desk.id, date }, orderBy: { time: "asc" } });
     const byTime = (t: string) => posts.filter((p) => p.time === t).map((p) => p.imageId);
     const times = [...new Set(posts.map((p) => p.time))];
     expect(byTime(times[0])).toEqual([b, b]);
-    expect(byTime(times[1])).toEqual(["", ""]);
+    const fallback = byTime(times[1]);
+    expect([a, b]).toContain(fallback[0]);
+    expect(fallback[1]).toBe(fallback[0]);
     expect(byTime(times[2])).toEqual([a, a]);
     // Already described images aren't sent again.
     seen.length = 0;

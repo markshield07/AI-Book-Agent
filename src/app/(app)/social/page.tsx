@@ -12,7 +12,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { Stat } from "@/components/Stat";
 import { PostCard } from "@/components/social/PostCard";
 import { AutoRefresh } from "@/components/social/AutoRefresh";
-import { requestDraftsAction, loadStarterAction } from "./actions";
+import { requestDraftsAction, loadStarterAction, startFreshAction } from "./actions";
 
 export default async function ApprovePage({ searchParams }: { searchParams: Promise<{ day?: string }> }) {
   const user = await requireUser();
@@ -68,6 +68,13 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
             {images.length === 0 && "With style images, Claude picks one for each post and builds the graphic and video around it."}
           </p>
           <Link href="/social/library" className="btn-social mt-3">Open Library</Link>
+        </div>
+      )}
+
+      {(desk.bookTitle || desk.projectId) && !running && count("draft") > 0 && (
+        <div className="card mt-4 flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+          <p className="muted">Start fresh: remove every draft waiting for review (sample posts included) and have Claude redraft today and the next two days{desk.projectId ? " from the manuscript" : ""}{images.length ? " and your images" : ""}. Approved posts stay.</p>
+          <ActionForm action={startFreshAction} submit="Clear drafts and redraft" submitClass="btn-ghost" confirm="Remove all unapproved drafts?" />
         </div>
       )}
 

@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import type { ActionState } from "../actions";
 import { getOrCreateDesk, getOwnedPost } from "@/lib/social/desk";
-import { requestDrafts } from "@/lib/social/generate";
+import { requestDrafts, clearDraftsAndRedraft, DraftError } from "@/lib/social/generate";
 import { loadStarterWeek } from "@/lib/social/starter";
 import { decideBoost, BoostError, normalizeMix } from "@/lib/social/results";
 import { removeStyleImage } from "@/lib/social/images";
@@ -109,6 +109,20 @@ export async function requestDraftsAction(_: ActionState, form: FormData): Promi
   await requestDrafts(desk.id, [date]);
   refresh();
   return { message: "Claude is writing drafts. They'll appear here in a minute or two." };
+}
+
+export async function startFreshAction(_: ActionState, _form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const desk = await getOrCreateDesk(user.id);
+  if (!desk.bookTitle && !desk.projectId) return { error: "Set up the book in Library first." };
+  try {
+    const { removed } = await clearDraftsAndRedraft(desk.id);
+    refresh();
+    return { message: `Removed ${removed} draft${removed === 1 ? "" : "s"}. Claude is writing new ones for today and the next two days from the manuscript and your images.` };
+  } catch (e) {
+    if (e instanceof DraftError) return { error: e.message };
+    throw e;
+  }
 }
 
 export async function loadStarterAction(_: ActionState, form: FormData): Promise<ActionState> {
