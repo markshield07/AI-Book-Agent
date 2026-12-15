@@ -11,7 +11,7 @@ export function toPostView(p: SocialPost): PostView {
     quote: p.quote, quoteChapter: p.quoteChapter, ideaId: p.ideaId, imageId: p.imageId,
     status: (["draft", "approved", "rejected", "posted"].includes(p.status) ? p.status : "draft") as PostView["status"],
     edited: p.edited, source: p.source, boostIdea: p.boostIdea, boostStatus: p.boostStatus, boostAmount: p.boostAmount,
-    bufferPostId: p.bufferPostId, bufferError: p.bufferError, postUrl: p.postUrl,
+    bufferPostId: p.bufferPostId, bufferMode: p.bufferMode, bufferError: p.bufferError, postUrl: p.postUrl,
     views: p.views, likes: p.likes, comments: p.comments, shares: p.shares, clicks: p.clicks,
   };
 }

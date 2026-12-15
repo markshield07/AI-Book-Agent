@@ -388,6 +388,7 @@ model SocialPost {
   boostStatus String     @default("") // "" | approved | declined
   boostWeek   String     @default("") // Monday (YYYY-MM-DD) of the week the boost counts against
   bufferPostId String    @default("")
+  bufferMode  String     @default("") // "" | scheduled (publishes itself) | reminder (phone notification) | draft
   bufferError String     @default("")
   postedAt    DateTime?
   postUrl     String     @default("")

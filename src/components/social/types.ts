@@ -19,6 +19,7 @@ export interface PostView {
   boostStatus: string;
   boostAmount: number;
   bufferPostId: string;
+  bufferMode: string;
   bufferError: string;
   postUrl: string;
   views: number | null;

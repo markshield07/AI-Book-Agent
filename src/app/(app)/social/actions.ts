@@ -11,7 +11,7 @@ import { requestDrafts } from "@/lib/social/generate";
 import { loadStarterWeek } from "@/lib/social/starter";
 import { decideBoost, BoostError, normalizeMix } from "@/lib/social/results";
 import { removeStyleImage } from "@/lib/social/images";
-import { queueApprovedPost } from "@/lib/social/queue";
+import { queueApprovedPost, unqueuePost, parseGraphic } from "@/lib/social/queue";
 import { createBufferDraft, BufferError } from "@/lib/social/buffer";
 import { findSpoilerTerm, spoilerTerms } from "@/lib/social/book";
 import { CAPTION_LIMIT, PLACEHOLDER_RE, formatTime, type Platform } from "@/lib/social/constants";
@@ -131,7 +131,7 @@ async function approvalProblems(post: { platform: string; headline: string; capt
   return null;
 }
 
-export async function decidePostAction(postId: string, decision: "approve" | "reject" | "undo" | "posted"): Promise<ActionState> {
+export async function decidePostAction(postId: string, decision: "approve" | "reject" | "undo" | "posted", graphic?: string): Promise<ActionState> {
   const user = await requireUser();
   if (!["approve", "reject", "undo", "posted"].includes(decision)) return { error: "Unknown action." };
   const post = await getOwnedPost(String(postId), user.id);
@@ -152,13 +152,25 @@ export async function decidePostAction(postId: string, decision: "approve" | "re
   });
   await audit(`social.post_${decision}`, { userId: user.id, details: { postId: post.id } });
   if (decision === "approve") {
-    const q = await queueApprovedPost(post, user.id);
+    const q = await queueApprovedPost(post, user.id, new Date(), parseGraphic(graphic));
     refresh();
     const when = `${dayLabel(q.date).long} at ${formatTime(post.time)}`;
+    const buf =
+      q.buffer === "scheduled" ? " Scheduled in Buffer: it publishes by itself then."
+      : q.buffer === "reminder" ? " Buffer will remind your phone then to film and post it."
+      : q.buffer === "draft" ? ` ${q.note}`
+      : "";
     return {
-      message: `${q.moved ? `Its time had passed, so it's queued for tomorrow, ${when}` : `Queued for ${when}`}.${q.buffer === "sent" ? " Sent to Buffer for that time." : ""}`,
-      ...(q.buffer === "failed" ? { error: "Approved and queued, but Buffer didn't take it. See the note on the post." } : {}),
+      message: `${q.moved ? `Its time had passed, so it's queued for tomorrow, ${when}` : `Queued for ${when}`}.${buf}`,
+      ...(q.buffer === "failed" ? { error: `Approved and queued, but Buffer didn't take it: ${q.note}` } : {}),
     };
+  }
+  if ((decision === "undo" || decision === "reject") && post.bufferPostId && post.status === "approved") {
+    const problem = await unqueuePost(post);
+    if (problem) {
+      refresh();
+      return { error: problem };
+    }
   }
   refresh();
   return { message: "Saved." };
@@ -174,12 +186,16 @@ export async function editPostAction(postId: string, raw: { headline: string; ca
   const beats = (Array.isArray(input.beats) ? input.beats : []).map((b) => String(b).trim().slice(0, 200)).filter(Boolean).slice(0, 10);
   const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(input.time)) ? String(input.time) : post.time;
   if (!headline || !caption) return { error: "The post needs a hook and a caption." };
+  // A post already handed to Buffer goes back to drafts, so the edited version is approved (and scheduled) again.
+  const backToDraft = post.status === "approved" && Boolean(post.bufferPostId);
+  const problem = backToDraft ? await unqueuePost(post) : "";
   await db.socialPost.update({
     where: { id: post.id },
-    data: { headline, caption, beats: JSON.stringify(post.platform === "tiktok" ? beats : []), time, edited: true, status: post.status === "rejected" ? "draft" : post.status },
+    data: { headline, caption, beats: JSON.stringify(post.platform === "tiktok" ? beats : []), time, edited: true, status: post.status === "rejected" || backToDraft ? "draft" : post.status },
   });
   refresh();
-  return { message: "Saved." };
+  if (problem) return { error: problem };
+  return { message: backToDraft ? "Saved and taken out of Buffer. Approve it again to schedule the new version." : "Saved." };
 }
 
 export async function saveMetricsAction(postId: string, input: Record<"views" | "likes" | "comments" | "shares" | "clicks", string>, postUrl: string): Promise<ActionState> {

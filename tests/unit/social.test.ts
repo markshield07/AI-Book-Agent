@@ -10,11 +10,11 @@ import { RulesSocialWriter, draftUserPrompt, type SocialWriter, type DraftReques
 import { decideBoost, BoostError, recommendMix, normalizeMix, boostCandidates, performanceReport, weekSpend } from "@/lib/social/results";
 import { loadStarterWeek, to24h, STARTER_COUNT } from "@/lib/social/starter";
 import { sniffImage, addStyleImages, ImageError } from "@/lib/social/images";
-import { createBufferDraft, BufferError } from "@/lib/social/buffer";
+import { createBufferDraft, scheduleBufferPost, BufferError } from "@/lib/social/buffer";
 import { addDays, todayKey, weekStart, isDateKey } from "@/lib/social/dates";
 import { imageForPost } from "@/components/social/pickImage";
 import { uploadDeskManuscript } from "@/lib/social/manuscript";
-import { queueDate, queueApprovedPost } from "@/lib/social/queue";
+import { queueDate, queueApprovedPost, unqueuePost, parseGraphic } from "@/lib/social/queue";
 import { scenesFromBeats, sceneAt } from "@/components/social/timeline";
 import { imageMessage, parseCliOutput } from "@/lib/ai/claude-code";
 import sharp from "sharp";
@@ -509,28 +509,79 @@ describe("Buffer hand-off", () => {
       db.socialPost.create({ data: { deskId: desk.id, date, time: "09:00", platform, goal: "sales", kind: "Test", headline: "H", caption: "C", status: "approved" }, include: { desk: true } });
     // No Buffer key: queued only.
     const a = await make("facebook", "2030-01-02");
-    expect(await queueApprovedPost(a, user.id, now)).toEqual({ date: "2030-01-08", moved: true, buffer: "off" });
+    expect(await queueApprovedPost(a, user.id, now)).toEqual({ date: "2030-01-08", moved: true, buffer: "off", note: "" });
     expect((await db.socialPost.findUniqueOrThrow({ where: { id: a.id } })).date).toBe("2030-01-08");
-    // Buffer connected: sent for the queued day and time; TikTok has no channel, so it's only queued.
+    // Buffer connected: Facebook is scheduled to publish with its graphic; TikTok becomes a reminder.
     process.env.BUFFER_API_KEY = "test-key";
-    const sent: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (_u: string, init: RequestInit) => {
-      sent.push(JSON.parse(String(init.body)).query);
-      return new Response(JSON.stringify({ data: { createPost: { post: { id: "buf_9" } } } }), { status: 200 });
+    await db.socialDesk.update({ where: { id: desk.id }, data: { bufferTiktokChannel: "chan_tt123" } });
+    const calls: { url: string; body: string; headers: Record<string, string> }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      const body = typeof init.body === "string" ? init.body : `<${(init.body as Uint8Array).length} bytes>`;
+      calls.push({ url, body, headers: init.headers as Record<string, string> });
+      if (url.startsWith("https://uploads.buffer.com")) return new Response(JSON.stringify({ id: "asset_77", status: "ready" }), { status: 201 });
+      const q = JSON.parse(body).query as string;
+      if (q.includes("channel(input")) return new Response(JSON.stringify({ data: { channel: { organizationId: "org_42" } } }), { status: 200 });
+      return new Response(JSON.stringify({ data: { createPost: { post: { id: q.includes("notification") ? "buf_tt" : "buf_fb" } } } }), { status: 200 });
     }));
+    const jpeg = await sharp({ create: { width: 20, height: 20, channels: 3, background: "#7a4b2a" } }).jpeg().toBuffer();
     const b = await make("facebook", "2030-01-10");
-    expect(await queueApprovedPost(b, user.id, now)).toEqual({ date: "2030-01-10", moved: false, buffer: "sent" });
-    expect((await db.socialPost.findUniqueOrThrow({ where: { id: b.id } })).bufferPostId).toBe("buf_9");
-    expect(sent[0]).toContain(new Date(2030, 0, 10, 9, 0).toISOString());
+    expect(await queueApprovedPost(b, user.id, now, jpeg)).toEqual({ date: "2030-01-10", moved: false, buffer: "scheduled", note: "" });
+    const bb = await db.socialPost.findUniqueOrThrow({ where: { id: b.id } });
+    expect([bb.bufferPostId, bb.bufferMode]).toEqual(["buf_fb", "scheduled"]);
+    const upload = calls.find((c) => c.url.startsWith("https://uploads.buffer.com"))!;
+    expect(upload.headers["Upload-Metadata"]).toContain(`organizationId ${Buffer.from("org_42").toString("base64")}`);
+    expect(upload.headers["Upload-Length"]).toBe(String(jpeg.length));
+    const fbCreate = calls.map((c) => c.body).find((x) => x.includes("createPost"))!;
+    expect(fbCreate).toMatch(/schedulingType: automatic/);
+    expect(fbCreate).toContain(new Date(2030, 0, 10, 9, 0).toISOString());
+    expect(fbCreate).toContain('assets: [{ image: { id: \\"asset_77\\" } }]');
+    expect(fbCreate).not.toMatch(/saveToDraft/);
+    calls.length = 0;
     const c = await make("tiktok", "2030-01-10");
-    expect((await queueApprovedPost(c, user.id, now)).buffer).toBe("off");
+    expect((await queueApprovedPost(c, user.id, now)).buffer).toBe("reminder");
+    expect(calls.some((x) => x.url.startsWith("https://uploads"))).toBe(false);
+    expect(calls[0].body).toMatch(/schedulingType: notification/);
+    // Undo takes it back out of Buffer.
+    calls.length = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init: RequestInit) => {
+      calls.push({ url: _u, body: String(init.body), headers: {} });
+      return new Response(JSON.stringify({ data: { deletePost: { id: "buf_fb" } } }), { status: 200 });
+    }));
+    expect(await unqueuePost(await db.socialPost.findUniqueOrThrow({ where: { id: b.id } }))).toBe("");
+    expect(calls[0].body).toMatch(/deletePost\(input: \{ id: \\"buf_fb\\" \}\)/);
+    expect((await db.socialPost.findUniqueOrThrow({ where: { id: b.id } })).bufferPostId).toBe("");
     // Buffer refusing doesn't undo the approval; the reason is kept on the post.
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
     const d = await make("facebook", "2030-01-10");
-    expect((await queueApprovedPost(d, user.id, now)).buffer).toBe("failed");
+    expect((await queueApprovedPost(d, user.id, now, jpeg)).buffer).toBe("failed");
     const dd = await db.socialPost.findUniqueOrThrow({ where: { id: d.id } });
     expect(dd.status).toBe("approved");
     expect(dd.bufferError).toMatch(/rejected the API key/);
+  });
+
+  it("asks Facebook for a post type if needed, and falls back to a Buffer draft rather than losing the post", async () => {
+    process.env.BUFFER_API_KEY = "test-key";
+    const qs: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init: RequestInit) => {
+      const q = JSON.parse(String(init.body)).query as string;
+      qs.push(q);
+      if (q.includes("saveToDraft")) return new Response(JSON.stringify({ data: { createPost: { post: { id: "buf_draft" } } } }), { status: 200 });
+      return new Response(JSON.stringify({ data: { createPost: { message: q.includes("metadata") ? "Channel can't schedule posts" : "metadata.facebook.type is required" } } }), { status: 200 });
+    }));
+    const r = await scheduleBufferPost({ channelId: "chan_fb123", text: "Hi", date: "2030-01-10", time: "09:00" }, new Date(2030, 0, 7));
+    expect(r.mode).toBe("draft");
+    expect(r.note).toMatch(/Channel can't schedule posts.*draft in Buffer/);
+    expect(qs[1]).toMatch(/metadata: \{ facebook: \{ type: post \} \}/);
+    expect(qs[2]).toMatch(/saveToDraft: true/);
+  });
+
+  it("only accepts a real JPEG as the graphic sent at approval", async () => {
+    const jpeg = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#000" } }).jpeg().toBuffer();
+    expect(parseGraphic(`data:image/jpeg;base64,${jpeg.toString("base64")}`)?.length).toBe(jpeg.length);
+    expect(parseGraphic(`data:image/jpeg;base64,${Buffer.from("<svg/>").toString("base64")}`)).toBeUndefined();
+    expect(parseGraphic("data:image/svg+xml;base64,PHN2Zy8+")).toBeUndefined();
+    expect(parseGraphic(`data:image/jpeg;base64,${"A".repeat(4_200_000)}`)).toBeUndefined();
+    expect(parseGraphic(42)).toBeUndefined();
   });
 
   it("reports a rejected key plainly and refuses a malformed channel id", async () => {

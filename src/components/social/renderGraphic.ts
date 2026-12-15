@@ -71,12 +71,12 @@ export function loadImage(src?: string): Promise<HTMLImageElement | undefined> {
   });
 }
 
-/** The graphic as a PNG data URL. */
-export async function graphicDataUrl(o: { src?: string; goal: string; headline: string; footer: string }): Promise<string> {
+/** The graphic as a PNG data URL (or JPEG, which is what gets sent to Buffer). */
+export async function graphicDataUrl(o: { src?: string; goal: string; headline: string; footer: string }, type: "image/png" | "image/jpeg" = "image/png"): Promise<string> {
   const c = document.createElement("canvas");
   c.width = c.height = GRAPHIC_SIZE;
   const ctx = c.getContext("2d");
   if (!ctx) return "";
   drawGraphic(ctx, { img: await loadImage(o.src), goal: o.goal, headline: o.headline, footer: o.footer });
-  return c.toDataURL("image/png");
+  return type === "image/jpeg" ? c.toDataURL("image/jpeg", 0.88) : c.toDataURL("image/png");
 }
