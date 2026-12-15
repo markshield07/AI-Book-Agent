@@ -347,6 +347,10 @@ model SocialDesk {
   autoDaily    Boolean  @default(true)
   bufferFacebookChannel String @default("")
   bufferTiktokChannel   String @default("")
+  fbPageId            String    @default("") // Facebook Page posts are scheduled to ("" = not connected)
+  fbPageName          String    @default("")
+  fbPages             String    @default("") // encrypted JSON [{id,name,token}] from the last Connect Facebook (Page tokens)
+  fbConnectedAt       DateTime?
   // Draft generation queue, run by the worker. genRequested is a comma-separated list of dates.
   genRequested String    @default("")
   genStatus    String    @default("idle") // idle | running | failed
@@ -388,6 +392,7 @@ model SocialPost {
   boostStatus String     @default("") // "" | approved | declined
   boostWeek   String     @default("") // Monday (YYYY-MM-DD) of the week the boost counts against
   bufferPostId String    @default("")
+  fbPostId    String     @default("") // scheduled Facebook post (Graph API photo/post id)
   bufferMode  String     @default("") // "" | scheduled (publishes itself) | reminder (phone notification) | draft
   bufferError String     @default("")
   postedAt    DateTime?

@@ -20,6 +20,7 @@ export async function GET() {
   // Social Media workspace: desks, posts, spoiler zones and numbers (style image files stay on disk).
   const socialDesks = await db.socialDesk.findMany({
     where: { userId: user.id },
+    omit: { fbPages: true }, // Facebook Page tokens never leave the server
     include: {
       posts: { orderBy: [{ date: "asc" }, { time: "asc" }] },
       spoilers: true,

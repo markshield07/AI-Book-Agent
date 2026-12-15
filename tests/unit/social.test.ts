@@ -15,6 +15,7 @@ import { addDays, todayKey, weekStart, isDateKey } from "@/lib/social/dates";
 import { imageForPost } from "@/components/social/pickImage";
 import { uploadDeskManuscript } from "@/lib/social/manuscript";
 import { queueDate, queueApprovedPost, unqueuePost, parseGraphic } from "@/lib/social/queue";
+import { redirectUri, loginUrl, sealPages, openPages, pagesFromLoginCode, schedulePagePost } from "@/lib/social/facebook";
 import { scenesFromBeats, sceneAt } from "@/components/social/timeline";
 import { imageMessage, parseCliOutput } from "@/lib/ai/claude-code";
 import sharp from "sharp";
@@ -406,6 +407,90 @@ describe("style images", () => {
   });
 });
 
+describe("Connect Facebook", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.FACEBOOK_APP_ID;
+    delete process.env.FACEBOOK_APP_SECRET;
+    delete process.env.RENDER_EXTERNAL_HOSTNAME;
+  });
+  const configure = () => {
+    process.env.FACEBOOK_APP_ID = "1234567890";
+    process.env.FACEBOOK_APP_SECRET = "s3cret";
+  };
+
+  it("builds the login link and the return address, and keeps Page tokens encrypted", () => {
+    configure();
+    process.env.RENDER_EXTERNAL_HOSTNAME = "studio.onrender.com";
+    const redirect = redirectUri("http://10.0.0.5:10000");
+    expect(redirect).toBe("https://studio.onrender.com/api/social/facebook/callback");
+    const u = new URL(loginUrl("st4te", redirect));
+    expect(u.origin).toBe("https://www.facebook.com");
+    expect(u.searchParams.get("client_id")).toBe("1234567890");
+    expect(u.searchParams.get("state")).toBe("st4te");
+    expect(u.searchParams.get("scope")).toBe("pages_show_list,pages_read_engagement,pages_manage_posts");
+    const sealed = sealPages([{ id: "111", name: "Collateral Hearts", token: "PAGE_TOKEN_abc" }]);
+    expect(sealed).not.toContain("PAGE_TOKEN");
+    expect(openPages(sealed)[0].token).toBe("PAGE_TOKEN_abc");
+    expect(openPages(sealed.slice(0, -4) + "AAAA")).toEqual([]); // tampered
+    process.env.FACEBOOK_APP_SECRET = "other";
+    expect(openPages(sealed)).toEqual([]); // new secret: must reconnect
+  });
+
+  it("turns the login code into the Pages she can post to", async () => {
+    configure();
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: URL) => {
+      urls.push(url);
+      if (url.pathname.endsWith("/oauth/access_token")) return Response.json({ access_token: url.searchParams.get("code") ? "short" : "long" });
+      return Response.json({ data: [
+        { id: "111", name: "Collateral Hearts", access_token: "p1", tasks: ["CREATE_CONTENT", "MANAGE"] },
+        { id: "222", name: "Read only page", access_token: "p2", tasks: ["ANALYZE"] },
+      ] });
+    }));
+    const pages = await pagesFromLoginCode("CODE", "https://x.test/cb");
+    expect(pages).toEqual([{ id: "111", name: "Collateral Hearts", token: "p1" }]);
+    expect(urls[1].searchParams.get("grant_type")).toBe("fb_exchange_token");
+    expect(urls[2].searchParams.get("access_token")).toBe("long");
+  });
+
+  it("schedules the graphic on the Page at the queued time, and Undo deletes it", async () => {
+    configure();
+    const { desk, user } = await setup("fb-direct");
+    await db.socialDesk.update({ where: { id: desk.id }, data: { fbPageId: "111", fbPageName: "Collateral Hearts", fbPages: sealPages([{ id: "111", name: "Collateral Hearts", token: "p1" }]) } });
+    const seen: { url: URL; method: string; form?: FormData }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: URL, init: RequestInit) => {
+      seen.push({ url, method: init.method ?? "GET", form: init.body instanceof FormData ? init.body : undefined });
+      if (init.method === "DELETE") return Response.json({ success: true });
+      return Response.json({ id: "photo_9", post_id: "111_555" });
+    }));
+    const now = new Date(2030, 0, 7, 13, 30);
+    const post = await db.socialPost.create({ data: { deskId: desk.id, date: "2030-01-10", time: "09:00", platform: "facebook", goal: "sales", kind: "T", headline: "H", caption: "Free on KU", status: "approved" }, include: { desk: true } });
+    const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#000" } }).jpeg().toBuffer();
+    expect(await queueApprovedPost(post, user.id, now, jpeg)).toEqual({ date: "2030-01-10", moved: false, buffer: "facebook", note: "" });
+    expect(seen[0].url.pathname).toBe("/v26.0/111/photos");
+    expect(seen[0].form?.get("published")).toBe("false");
+    expect(seen[0].form?.get("caption")).toBe("Free on KU");
+    expect(seen[0].form?.get("scheduled_publish_time")).toBe(String(Math.floor(+new Date(2030, 0, 10, 9, 0) / 1000)));
+    expect(seen[0].form?.get("access_token")).toBe("p1");
+    const saved = await db.socialPost.findUniqueOrThrow({ where: { id: post.id }, include: { desk: true } });
+    expect(saved.fbPostId).toBe("111_555");
+    expect(await unqueuePost(saved)).toBe("");
+    expect(seen[1].method).toBe("DELETE");
+    expect(seen[1].url.pathname).toBe("/v26.0/111_555");
+    expect((await db.socialPost.findUniqueOrThrow({ where: { id: post.id } })).fbPostId).toBe("");
+    // Too far ahead or too soon: refused with a plain reason, approval kept.
+    await expect(schedulePagePost({ id: "111", name: "x", token: "p1" }, { caption: "c", at: new Date(+now + 5 * 60_000) }, now)).rejects.toThrow(/10 minutes/);
+    await expect(schedulePagePost({ id: "111", name: "x", token: "p1" }, { caption: "c", at: new Date(+now + 40 * 86_400_000) }, now)).rejects.toThrow(/30 days/);
+  });
+
+  it("reports an expired Facebook login plainly", async () => {
+    configure();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { message: "Error validating access token", code: 190 } }, { status: 400 })));
+    await expect(schedulePagePost({ id: "111", name: "x", token: "p1" }, { caption: "c", at: new Date(Date.now() + 3_600_000) })).rejects.toThrow(/Connect Facebook again/);
+  });
+});
+
 describe("manuscript upload from the Social desk", () => {
   it("makes a book in the Editor, links it for quotes", async () => {
     const u = await db.user.create({ data: { email: `ms-${Date.now()}@test.local`, name: "Mark", passwordHash: "" } });
@@ -547,7 +632,7 @@ describe("Buffer hand-off", () => {
       calls.push({ url: _u, body: String(init.body), headers: {} });
       return new Response(JSON.stringify({ data: { deletePost: { id: "buf_fb" } } }), { status: 200 });
     }));
-    expect(await unqueuePost(await db.socialPost.findUniqueOrThrow({ where: { id: b.id } }))).toBe("");
+    expect(await unqueuePost(await db.socialPost.findUniqueOrThrow({ where: { id: b.id }, include: { desk: true } }))).toBe("");
     expect(calls[0].body).toMatch(/deletePost\(input: \{ id: \\"buf_fb\\" \}\)/);
     expect((await db.socialPost.findUniqueOrThrow({ where: { id: b.id } })).bufferPostId).toBe("");
     // Buffer refusing doesn't undo the approval; the reason is kept on the post.

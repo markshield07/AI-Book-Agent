@@ -12,6 +12,7 @@ import { loadStarterWeek } from "@/lib/social/starter";
 import { decideBoost, BoostError, normalizeMix } from "@/lib/social/results";
 import { removeStyleImage } from "@/lib/social/images";
 import { queueApprovedPost, unqueuePost, parseGraphic } from "@/lib/social/queue";
+import { openPages } from "@/lib/social/facebook";
 import { createBufferDraft, BufferError } from "@/lib/social/buffer";
 import { findSpoilerTerm, spoilerTerms } from "@/lib/social/book";
 import { CAPTION_LIMIT, PLACEHOLDER_RE, formatTime, type Platform } from "@/lib/social/constants";
@@ -156,16 +157,17 @@ export async function decidePostAction(postId: string, decision: "approve" | "re
     refresh();
     const when = `${dayLabel(q.date).long} at ${formatTime(post.time)}`;
     const buf =
-      q.buffer === "scheduled" ? " Scheduled in Buffer: it publishes by itself then."
+      q.buffer === "facebook" ? " Scheduled on your Facebook Page: it publishes by itself then."
+      : q.buffer === "scheduled" ? " Scheduled in Buffer: it publishes by itself then."
       : q.buffer === "reminder" ? " Buffer will remind your phone then to film and post it."
       : q.buffer === "draft" ? ` ${q.note}`
       : "";
     return {
       message: `${q.moved ? `Its time had passed, so it's queued for tomorrow, ${when}` : `Queued for ${when}`}.${buf}`,
-      ...(q.buffer === "failed" ? { error: `Approved and queued, but Buffer didn't take it: ${q.note}` } : {}),
+      ...(q.buffer === "failed" ? { error: `Approved and queued, but it couldn't be scheduled: ${q.note}` } : {}),
     };
   }
-  if ((decision === "undo" || decision === "reject") && post.bufferPostId && post.status === "approved") {
+  if ((decision === "undo" || decision === "reject") && (post.bufferPostId || post.fbPostId) && post.status === "approved") {
     const problem = await unqueuePost(post);
     if (problem) {
       refresh();
@@ -187,7 +189,7 @@ export async function editPostAction(postId: string, raw: { headline: string; ca
   const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(input.time)) ? String(input.time) : post.time;
   if (!headline || !caption) return { error: "The post needs a hook and a caption." };
   // A post already handed to Buffer goes back to drafts, so the edited version is approved (and scheduled) again.
-  const backToDraft = post.status === "approved" && Boolean(post.bufferPostId);
+  const backToDraft = post.status === "approved" && Boolean(post.bufferPostId || post.fbPostId);
   const problem = backToDraft ? await unqueuePost(post) : "";
   await db.socialPost.update({
     where: { id: post.id },
@@ -195,7 +197,7 @@ export async function editPostAction(postId: string, raw: { headline: string; ca
   });
   refresh();
   if (problem) return { error: problem };
-  return { message: backToDraft ? "Saved and taken out of Buffer. Approve it again to schedule the new version." : "Saved." };
+  return { message: backToDraft ? "Saved and unscheduled. Approve it again to schedule the new version." : "Saved." };
 }
 
 export async function saveMetricsAction(postId: string, input: Record<"views" | "likes" | "comments" | "shares" | "clicks", string>, postUrl: string): Promise<ActionState> {
@@ -282,4 +284,24 @@ export async function applyMixAction(form: FormData) {
   await db.socialDesk.update({ where: { id: desk.id }, data: { mixReviews: mix.reviews, mixSales: mix.sales, mixFollowers: mix.followers } });
   await audit("social.mix_changed", { userId: user.id, details: mix });
   refresh();
+}
+
+export async function pickFacebookPageAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const desk = await getOrCreateDesk(user.id);
+  const id = String(form.get("pageId") ?? "");
+  const page = openPages(desk.fbPages).find((p) => p.id === id);
+  if (!page) return { error: "Pick one of the Pages you connected." };
+  await db.socialDesk.update({ where: { id: desk.id }, data: { fbPageId: page.id, fbPageName: page.name } });
+  refresh();
+  return { message: `Posts will go to ${page.name}.` };
+}
+
+export async function disconnectFacebookAction(_: ActionState, _form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const desk = await getOrCreateDesk(user.id);
+  await db.socialDesk.update({ where: { id: desk.id }, data: { fbPageId: "", fbPageName: "", fbPages: "", fbConnectedAt: null } });
+  await audit("social.facebook_disconnected", { userId: user.id });
+  refresh();
+  return { message: "Facebook disconnected. Posts already scheduled on the Page stay scheduled there." };
 }

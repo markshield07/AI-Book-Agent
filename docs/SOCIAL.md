@@ -45,3 +45,14 @@ Replying to comments and engaging with other Black authors' and readers' content
 - **Buffer (approve = schedule):** with `BUFFER_API_KEY` set and channels picked in Library, approving a Facebook post uploads its graphic to Buffer and schedules it to publish by itself at its time. Approving a TikTok post creates a Buffer *reminder* (TikTok needs the video she films): Buffer notifies the phone at that time, and she posts it from the Buffer app. If Buffer won't schedule a post, it is saved as a Buffer draft and the card says why. Undo, Reject or editing an approved post takes it back out of Buffer.
 - **Manuscript:** Library can upload the manuscript directly (DOCX, TXT or Markdown). It becomes a book in the Editor and is linked for quotes.
 - **Time zone:** days and times follow the server's time zone. On Render, `TZ=America/Los_Angeles` is set in render.yaml.
+
+## Connect Facebook (direct)
+
+Approving a Facebook post can schedule it straight onto the book's Facebook Page (Graph API, no Buffer):
+
+1. At developers.facebook.com create an app (type Business), add **Facebook Login for Business**.
+2. Under Valid OAuth Redirect URIs add the address shown in Library → Facebook (on Render: `https://<your-service>.onrender.com/api/social/facebook/callback`).
+3. Copy the App ID and App Secret into `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET` (Render → Environment).
+4. In Library press **Connect Facebook**, sign in, allow the Page, and pick it.
+
+The app can stay in Development mode: Meta lets an app publish to Pages managed by its own admins without app review. Page tokens are stored encrypted (key derived from the App Secret) and are left out of the data export. Facebook schedules 10 minutes to 30 days ahead; posts are uploaded with their graphic (`/{page}/photos`, `published=false`, `scheduled_publish_time`). Undo, Reject or editing deletes the scheduled post. TikTok still needs the filmed video, so it stays a reminder (Buffer, if connected).

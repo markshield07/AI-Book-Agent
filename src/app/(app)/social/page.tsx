@@ -5,6 +5,7 @@ import { getOrCreateDesk } from "@/lib/social/desk";
 import { addDays, dayLabel, isDateKey, todayKey, weekDays, weekStart } from "@/lib/social/dates";
 import { toImageView, toPostView } from "@/lib/social/view";
 import { bufferConfigured } from "@/lib/social/buffer";
+import { connectedPage } from "@/lib/social/facebook";
 import { weekSpend } from "@/lib/social/results";
 import { STARTER_COUNT } from "@/lib/social/starter";
 import { ActionForm } from "@/components/ActionForm";
@@ -33,6 +34,7 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
   const ideas = [...groups.values()].map((g) => g.sort((a, b) => (a.platform === "tiktok" ? -1 : 1) - (b.platform === "tiktok" ? -1 : 1)));
   const liveIdeas = ideas.filter((g) => g.some((p) => p.status !== "rejected")).length;
   const imageViews = images.map(toImageView);
+  const fbReady = Boolean(connectedPage(desk));
   const count = (st: string) => weekPosts.filter((p) => p.status === st).length;
   const bufferReady = bufferConfigured() && Boolean(desk.bufferFacebookChannel || desk.bufferTiktokChannel);
   const running = desk.genStatus === "running" || Boolean(desk.genRequested);
@@ -119,10 +121,10 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
           group.length > 1 ? (
             <div key={group[0].ideaId} className="space-y-2 rounded-2xl border border-dashed border-[var(--color-line)] p-2">
               <p className="px-2 text-xs muted">One idea, drafted for TikTok and Facebook. Approve each version on its own.</p>
-              {group.map((p) => <PostCard key={p.id} post={toPostView(p)} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady} />)}
+              {group.map((p) => <PostCard key={p.id} post={toPostView(p)} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady} facebookReady={fbReady} />)}
             </div>
           ) : (
-            <PostCard key={group[0].id} post={toPostView(group[0])} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady} />
+            <PostCard key={group[0].id} post={toPostView(group[0])} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady} facebookReady={fbReady} />
           )
         )}
         {posts.length > 0 && day >= today && liveIdeas < desk.postsPerDay && !running && (

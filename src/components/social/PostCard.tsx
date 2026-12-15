@@ -16,7 +16,7 @@ const shortDay = (key: string) => {
   return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 };
 
-export function PostCard({ post, images, bookTitle, authorName = "", bufferReady }: { post: PostView; images: StyleImageView[]; bookTitle: string; authorName?: string; bufferReady: boolean }) {
+export function PostCard({ post, images, bookTitle, authorName = "", bufferReady, facebookReady = false }: { post: PostView; images: StyleImageView[]; bookTitle: string; authorName?: string; bufferReady: boolean; facebookReady?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [panel, setPanel] = useState<"" | "graphic" | "numbers">("");
@@ -26,6 +26,8 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
   const hasBlanks = PLACEHOLDER_RE.test(`${post.headline}\n${post.caption}\n${post.beats.join("\n")}`);
   const tt = post.platform === "tiktok";
   const image = imageForPost(post, images);
+  // Approving schedules the post for real when Facebook (for Facebook posts) or Buffer is connected.
+  const schedules = tt ? bufferReady : facebookReady || bufferReady;
 
   const run = (fn: () => Promise<{ error?: string; message?: string } | undefined>) =>
     start(async () => {
@@ -112,16 +114,16 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
                   <button
                     className="btn-social min-h-11"
                     disabled={pending}
-                    title={bufferReady ? (tt ? "Approve, and Buffer reminds your phone at its time" : "Approve, and Buffer publishes it with its graphic at its time") : undefined}
+                    title={schedules ? (tt ? "Approve, and Buffer reminds your phone at its time" : "Approve, and it publishes on Facebook with its graphic at its time") : undefined}
                     onClick={() =>
                       run(async () => {
                         // With Buffer connected, the Facebook graphic goes along so Buffer can publish it.
-                        const graphic = !tt && bufferReady ? await graphicDataUrl({ src: image?.url, goal: post.goal, headline: post.headline.replace(/\{\{|\}\}/g, ""), footer: `${bookTitle || "Read it now"} · Free on Kindle Unlimited` }, "image/jpeg") : undefined;
+                        const graphic = !tt && schedules ? await graphicDataUrl({ src: image?.url, goal: post.goal, headline: post.headline.replace(/\{\{|\}\}/g, ""), footer: `${bookTitle || "Read it now"} · Free on Kindle Unlimited` }, "image/jpeg") : undefined;
                         return decidePostAction(post.id, "approve", graphic);
                       })
                     }
                   >
-                    {bufferReady ? "Approve & schedule" : "Approve"}
+                    {schedules ? "Approve & schedule" : "Approve"}
                   </button>
                   <button className="btn-ghost min-h-11" disabled={pending} onClick={() => setEditing(true)}>Edit</button>
                   <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "reject"))}>Reject</button>
@@ -131,9 +133,10 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
                 <>
                   <span className="text-sm font-semibold text-emerald-700">Approved · queued {shortDay(post.date)}, {formatTime(post.time)}</span>
                   <CopyButton text={script} label={tt ? "Copy script" : "Copy caption"} className="btn-ghost min-h-11" />
-                  {bufferReady && !post.bufferPostId && (
+                  {bufferReady && !post.bufferPostId && !post.fbPostId && (
                     <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => sendToBufferAction(post.id))}>Send to Buffer</button>
                   )}
+                  {post.fbPostId && <span className="text-sm muted">Scheduled on Facebook (publishes itself)</span>}
                   {post.bufferPostId && (
                     <span className="text-sm muted">
                       {post.bufferMode === "scheduled" ? "Scheduled in Buffer (publishes itself)" : post.bufferMode === "reminder" ? "Buffer reminder set" : "Draft in Buffer"}
@@ -162,7 +165,7 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
                 <button className="btn-ghost min-h-11" onClick={() => setPanel(panel === "graphic" ? "" : "graphic")}>{panel === "graphic" ? "Hide graphic" : "Make graphic"}</button>
               )}
             </div>
-            {post.bufferError && <p className={`mt-2 text-sm ${post.bufferPostId ? "text-amber-800" : "text-red-700"}`}>{post.bufferError}</p>}
+            {post.bufferError && <p className={`mt-2 text-sm ${post.bufferPostId || post.fbPostId ? "text-amber-800" : "text-red-700"}`}>{post.bufferError}</p>}
           </>
         )}
         {msg?.error && <p role="alert" className="mt-2 text-sm text-red-700">{msg.error}</p>}
