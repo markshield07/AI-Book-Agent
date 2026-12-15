@@ -8,6 +8,7 @@ import { GraphicMaker } from "./GraphicMaker";
 import { MetricsForm } from "./MetricsForm";
 import type { PostView, StyleImageView } from "./types";
 import { imageForPost } from "./pickImage";
+import { graphicDataUrl } from "./renderGraphic";
 import { PostPreview } from "./PostPreview";
 
 const shortDay = (key: string) => {
@@ -108,7 +109,20 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {post.status === "draft" && (
                 <>
-                  <button className="btn-social min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "approve"))}>Approve</button>
+                  <button
+                    className="btn-social min-h-11"
+                    disabled={pending}
+                    title={bufferReady ? (tt ? "Approve, and Buffer reminds your phone at its time" : "Approve, and Buffer publishes it with its graphic at its time") : undefined}
+                    onClick={() =>
+                      run(async () => {
+                        // With Buffer connected, the Facebook graphic goes along so Buffer can publish it.
+                        const graphic = !tt && bufferReady ? await graphicDataUrl({ src: image?.url, goal: post.goal, headline: post.headline.replace(/\{\{|\}\}/g, ""), footer: `${bookTitle || "Read it now"} · Free on Kindle Unlimited` }, "image/jpeg") : undefined;
+                        return decidePostAction(post.id, "approve", graphic);
+                      })
+                    }
+                  >
+                    {bufferReady ? "Approve & schedule" : "Approve"}
+                  </button>
                   <button className="btn-ghost min-h-11" disabled={pending} onClick={() => setEditing(true)}>Edit</button>
                   <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "reject"))}>Reject</button>
                 </>
@@ -120,7 +134,11 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
                   {bufferReady && !post.bufferPostId && (
                     <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => sendToBufferAction(post.id))}>Send to Buffer</button>
                   )}
-                  {post.bufferPostId && <span className="text-sm muted">In Buffer</span>}
+                  {post.bufferPostId && (
+                    <span className="text-sm muted">
+                      {post.bufferMode === "scheduled" ? "Scheduled in Buffer (publishes itself)" : post.bufferMode === "reminder" ? "Buffer reminder set" : "Draft in Buffer"}
+                    </span>
+                  )}
                   <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "posted"))}>Mark posted</button>
                   <button className="btn-ghost min-h-11" disabled={pending} onClick={() => setEditing(true)}>Edit</button>
                   <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "undo"))}>Undo</button>
@@ -144,7 +162,7 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
                 <button className="btn-ghost min-h-11" onClick={() => setPanel(panel === "graphic" ? "" : "graphic")}>{panel === "graphic" ? "Hide graphic" : "Make graphic"}</button>
               )}
             </div>
-            {post.bufferError && !post.bufferPostId && <p className="mt-2 text-sm text-red-700">{post.bufferError}</p>}
+            {post.bufferError && <p className={`mt-2 text-sm ${post.bufferPostId ? "text-amber-800" : "text-red-700"}`}>{post.bufferError}</p>}
           </>
         )}
         {msg?.error && <p role="alert" className="mt-2 text-sm text-red-700">{msg.error}</p>}

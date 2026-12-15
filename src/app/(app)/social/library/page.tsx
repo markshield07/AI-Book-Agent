@@ -114,14 +114,14 @@ export default async function LibraryPage() {
                 {channelSelect("bufferFacebookChannel", desk.bufferFacebookChannel, "Buffer channel for Facebook")}
                 {channelSelect("bufferTiktokChannel", desk.bufferTiktokChannel, "Buffer channel for TikTok")}
               </div>
-              <p className="text-xs muted">Approved posts go to Buffer as drafts at their planned time. Attach the graphic or video in Buffer, then schedule.</p>
+              <p className="text-xs muted">Approving a post is the go-ahead. Facebook posts are scheduled in Buffer with their graphic and publish by themselves at their time. TikTok posts need a video, so Buffer sends a reminder to your phone at their time: film it from the script, then post it from the reminder. Undo or Reject takes a post back out of Buffer.</p>
             </>
           ) : (
             <>
               <input type="hidden" name="bufferFacebookChannel" value={desk.bufferFacebookChannel} />
               <input type="hidden" name="bufferTiktokChannel" value={desk.bufferTiktokChannel} />
               <p className="text-sm muted">
-                Buffer isn&apos;t connected. Approved posts can be copied and posted by hand. To send them to Buffer instead, create a free API key in Buffer (Settings, API), add <code>BUFFER_API_KEY=&quot;…&quot;</code> to the <code>.env</code> file and restart the app.
+                Buffer isn&apos;t connected, so nothing is posted for you: approved posts wait in the Queue to be copied and posted by hand. To have approved posts go out through Buffer, connect your Facebook Page and TikTok in Buffer, create an API key there (Settings, API), and add it as <code>BUFFER_API_KEY</code> (on Render: the service&apos;s Environment tab; on a computer: the <code>.env</code> file), then pick the channels here.
               </p>
             </>
           )}

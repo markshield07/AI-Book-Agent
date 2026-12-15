@@ -41,6 +41,7 @@ Replying to comments and engaging with other Black authors' and readers' content
 ## Previews, the queue and the manuscript
 
 - **Preview:** tap a post's picture (or Preview / Play preview) to see it as a Facebook feed post with its graphic, or as a playable vertical video preview of the TikTok script.
-- **Queue:** approving a post puts it in the Queue tab for its planned day and time. If that time has already passed (or is less than 15 minutes away), it moves to the next day at the same time. With Buffer connected, the post is also sent to Buffer for that time (as a draft, so the graphic or video can be attached there).
+- **Queue:** approving a post puts it in the Queue tab for its planned day and time. If that time has already passed (or is less than 15 minutes away), it moves to the next day at the same time.
+- **Buffer (approve = schedule):** with `BUFFER_API_KEY` set and channels picked in Library, approving a Facebook post uploads its graphic to Buffer and schedules it to publish by itself at its time. Approving a TikTok post creates a Buffer *reminder* (TikTok needs the video she films): Buffer notifies the phone at that time, and she posts it from the Buffer app. If Buffer won't schedule a post, it is saved as a Buffer draft and the card says why. Undo, Reject or editing an approved post takes it back out of Buffer.
 - **Manuscript:** Library can upload the manuscript directly (DOCX, TXT or Markdown). It becomes a book in the Editor and is linked for quotes.
 - **Time zone:** days and times follow the server's time zone. On Render, `TZ=America/Los_Angeles` is set in render.yaml.
