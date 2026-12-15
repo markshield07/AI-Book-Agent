@@ -33,8 +33,8 @@ export function ManuscriptUploader({ linked }: { linked: boolean }) {
   return (
     <div>
       <label className="block cursor-pointer rounded-xl border-2 border-dashed border-[var(--color-line)] p-5 text-center text-sm muted">
-        <input ref={input} type="file" accept=".docx,.txt,.md,.markdown" className="sr-only" disabled={busy} onChange={(e) => upload(e.target.files?.[0])} aria-label="Upload the manuscript" />
-        {busy ? "Uploading and reading the chapters…" : linked ? "Upload a newer version of the manuscript (DOCX, TXT or Markdown)" : "Tap to upload the manuscript (DOCX, TXT or Markdown)"}
+        <input ref={input} type="file" accept=".docx,.epub,.txt,.md,.markdown" className="sr-only" disabled={busy} onChange={(e) => upload(e.target.files?.[0])} aria-label="Upload the manuscript" />
+        {busy ? "Uploading and reading the chapters…" : linked ? "Upload a newer version of the manuscript (DOCX, EPUB, TXT or Markdown)" : "Tap to upload the manuscript (DOCX, EPUB, TXT or Markdown)"}
       </label>
       <p className="mt-1 text-xs muted">It also appears in the Editor. Uploading it here means excerpts (never the spoiler chapters) are sent to Claude, on your subscription, to write posts.</p>
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
