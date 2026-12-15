@@ -20,6 +20,7 @@ export interface PostView {
   boostAmount: number;
   bufferPostId: string;
   bufferMode: string;
+  fbPostId: string;
   bufferError: string;
   postUrl: string;
   views: number | null;

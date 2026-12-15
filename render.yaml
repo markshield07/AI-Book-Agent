@@ -48,6 +48,11 @@ services:
       # Post days and times (the queue, "today", Buffer times) are in this time zone.
       - key: TZ
         value: America/Los_Angeles
-      # Optional: send approved social posts to Buffer as drafts.
+      # Optional: Connect Facebook (your own Meta developer app; see docs/SOCIAL.md).
+      - key: FACEBOOK_APP_ID
+        sync: false
+      - key: FACEBOOK_APP_SECRET
+        sync: false
+      # Optional: Buffer, for TikTok phone reminders (and Facebook if not connected directly).
       - key: BUFFER_API_KEY
         sync: false

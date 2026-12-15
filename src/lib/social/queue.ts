@@ -8,6 +8,7 @@ import { db } from "../db";
 import { audit } from "../audit";
 import { addDays, localInstant, todayKey } from "./dates";
 import { bufferConfigured, scheduleBufferPost, deleteBufferPost, BufferError, type BufferMode } from "./buffer";
+import { connectedPage, schedulePagePost, deletePagePost, FacebookError } from "./facebook";
 
 /** Minutes of notice a post needs to still go out at its planned time. */
 export const QUEUE_LEAD_MINUTES = 15;
@@ -26,6 +27,21 @@ export async function queueApprovedPost(post: SocialPost & { desk: SocialDesk },
   let buffer: BufferMode | "failed" | "off" = "off";
   let note = "";
   const tiktok = post.platform === "tiktok";
+  // Facebook connected directly: schedule straight onto the Page (Buffer isn't needed for Facebook).
+  const page = !tiktok && !post.fbPostId ? connectedPage(post.desk) : undefined;
+  if (page) {
+    try {
+      const id = await schedulePagePost(page, { caption: post.caption, at: localInstant(date, post.time), image: graphic }, now);
+      await db.socialPost.update({ where: { id: post.id }, data: { fbPostId: id, bufferError: "" } });
+      await audit("social.scheduled_on_facebook", { userId, details: { postId: post.id } });
+      return { date, moved, buffer: "facebook" as const, note: "" };
+    } catch (e) {
+      const msg = e instanceof FacebookError ? e.message : "Couldn't schedule it on Facebook.";
+      if (!(e instanceof FacebookError)) console.error(e);
+      await db.socialPost.update({ where: { id: post.id }, data: { bufferError: msg } });
+      return { date, moved, buffer: "failed" as const, note: msg };
+    }
+  }
   const channelId = tiktok ? post.desk.bufferTiktokChannel : post.desk.bufferFacebookChannel;
   if (bufferConfigured() && channelId && !post.bufferPostId) {
     try {
@@ -55,8 +71,20 @@ export async function queueApprovedPost(post: SocialPost & { desk: SocialDesk },
   return { date, moved, buffer, note };
 }
 
-/** Takes a post back out of Buffer (Undo or Reject). Returns a problem to show, or "". */
-export async function unqueuePost(post: SocialPost): Promise<string> {
+/** Takes a post back out of Facebook / Buffer (Undo, Reject or edit). Returns a problem to show, or "". */
+export async function unqueuePost(post: SocialPost & { desk: SocialDesk }): Promise<string> {
+  if (post.fbPostId) {
+    const page = connectedPage(post.desk);
+    let problem = "";
+    try {
+      if (!page) throw new FacebookError("Facebook isn't connected any more");
+      await deletePagePost(page, post.fbPostId);
+    } catch (e) {
+      problem = `Undone here, but Facebook didn't remove the scheduled post (${e instanceof Error ? e.message : "error"}). Delete it in Meta Business Suite under Planner so it doesn't go out.`;
+    }
+    await db.socialPost.update({ where: { id: post.id }, data: { fbPostId: "", bufferError: "" } });
+    return problem;
+  }
   if (!post.bufferPostId) return "";
   try {
     await deleteBufferPost(post.bufferPostId);

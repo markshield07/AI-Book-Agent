@@ -8,9 +8,12 @@ import { providerInfo } from "@/lib/ai";
 import { ActionForm } from "@/components/ActionForm";
 import { ImageUploader } from "@/components/social/ImageUploader";
 import { ManuscriptUploader } from "@/components/social/ManuscriptUploader";
-import { saveDeskAction, addSpoilerAction, removeSpoilerAction, removeImageAction } from "../actions";
+import { saveDeskAction, addSpoilerAction, removeSpoilerAction, removeImageAction, pickFacebookPageAction, disconnectFacebookAction } from "../actions";
+import { facebookConfigured, openPages, redirectUri, connectedPage } from "@/lib/social/facebook";
+import { headers } from "next/headers";
 
-export default async function LibraryPage() {
+export default async function LibraryPage({ searchParams }: { searchParams: Promise<{ fb?: string }> }) {
+  const fbMessage = String((await searchParams).fb ?? "").slice(0, 300);
   const user = await requireUser();
   const desk = await getOrCreateDesk(user.id);
   const [books, images, spoilers] = await Promise.all([
@@ -19,6 +22,10 @@ export default async function LibraryPage() {
     db.socialSpoiler.findMany({ where: { deskId: desk.id }, orderBy: { createdAt: "asc" } }),
   ]);
   const book = await loadBook(desk, spoilers);
+  const h = await headers();
+  const fbRedirect = redirectUri(`${h.get("x-forwarded-proto") === "https" ? "https" : "http"}://${h.get("host") ?? "localhost:3100"}`);
+  const fbPages = facebookConfigured() ? openPages(desk.fbPages) : [];
+  const fbPage = connectedPage(desk);
   const words = book.reduce((n, c) => n + c.words, 0);
   const info = providerInfo();
   let channels: BufferChannel[] = [];
@@ -45,6 +52,42 @@ export default async function LibraryPage() {
     <main className="mx-auto w-full max-w-3xl px-6 py-10">
       <h1 className="font-serif text-3xl">Library</h1>
       <p className="mt-1 muted">Everything the marketer works from: the book, the look, the spoiler zones and the rules.</p>
+
+      <section id="facebook" className="card mt-6 p-5">
+        <h2 className="font-serif text-xl">Facebook</h2>
+        {fbMessage && <p role="status" className="mt-2 rounded-lg bg-[var(--color-accent-soft)] p-3 text-sm">{fbMessage}</p>}
+        {!facebookConfigured() ? (
+          <div className="mt-2 space-y-2 text-sm muted">
+            <p>Connect the book&apos;s Facebook Page so approving a Facebook post schedules it there, with its graphic, at its time.</p>
+            <p>
+              One-time setup: create a free app at developers.facebook.com, add <strong>Facebook Login for Business</strong>, and add this address under Valid OAuth Redirect URIs:
+            </p>
+            <code className="block break-all rounded bg-stone-100 p-2 text-xs text-[var(--color-ink)]">{fbRedirect}</code>
+            <p>Then put the app&apos;s App ID and App Secret in the environment as <code>FACEBOOK_APP_ID</code> and <code>FACEBOOK_APP_SECRET</code> (on Render: the service&apos;s Environment tab) and come back here.</p>
+          </div>
+        ) : (
+          <div className="mt-2 space-y-3 text-sm">
+            {fbPage ? (
+              <p>Connected to <strong>{fbPage.name}</strong>. Approving a Facebook post schedules it on this Page with its graphic. Undo, Reject or editing takes it back off.</p>
+            ) : fbPages.length ? (
+              <p>Connected. Pick the book&apos;s Page:</p>
+            ) : (
+              <p className="muted">Not connected. You&apos;ll sign in with Facebook and choose the book&apos;s Page. Redirect address for the Meta app: <code className="break-all">{fbRedirect}</code></p>
+            )}
+            {fbPages.length > 1 && (
+              <ActionForm action={pickFacebookPageAction} submit="Use this Page" submitClass="btn-ghost" className="flex flex-wrap items-end gap-2">
+                <select name="pageId" defaultValue={desk.fbPageId} className="input w-auto" aria-label="Facebook Page">
+                  {fbPages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </ActionForm>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <a href="/api/social/facebook/connect" className="btn-social">{fbPages.length ? "Reconnect Facebook" : "Connect Facebook"}</a>
+              {fbPages.length > 0 && <ActionForm action={disconnectFacebookAction} submit="Disconnect" submitClass="btn-ghost" confirm="Disconnect Facebook?" />}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Outside the form below: that form is re-created when the linked book changes, which would wipe the upload message. */}
       <section className="card mt-6 p-5">

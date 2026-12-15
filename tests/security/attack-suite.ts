@@ -266,6 +266,21 @@ async function main() {
     const mJson = await req("/api/social/manuscript", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     check(mJson.status === 400, "non-multipart manuscript upload is a 400, not a 500", String(mJson.status));
     check((await db.project.count()) === projectsBefore, "refused manuscript uploads leave no half-made book behind");
+    // Connect Facebook: a forged or replayed return trip connects nothing, and tokens never leak.
+    const deskBefore = await db.socialDesk.findFirst({ orderBy: { createdAt: "asc" } });
+    const forged = await req("/api/social/facebook/callback?code=abc&state=guess");
+    check(forged.status === 307 || forged.status === 302, "Facebook callback with a forged state just goes back to Library", String(forged.status));
+    check(/fb=/.test(forged.headers.get("location") ?? ""), "forged callback explains instead of connecting");
+    const wrongCookie = await req("/api/social/facebook/callback?code=abc&state=one", { headers: { Cookie: "es_fb_state=two" } });
+    check(/expired|didn/.test(decodeURIComponent(wrongCookie.headers.get("location") ?? "")), "callback state must match the cookie");
+    const deskAfter = await db.socialDesk.findFirst({ orderBy: { createdAt: "asc" } });
+    check((deskAfter?.fbPages ?? "") === (deskBefore?.fbPages ?? ""), "forged callbacks don't change the connection");
+    const start = await req("/api/social/facebook/connect");
+    check(start.status >= 300 && start.status < 400, "Connect Facebook without app settings redirects with a message, not a 500", String(start.status));
+    if (deskAfter) await db.socialDesk.update({ where: { id: deskAfter.id }, data: { fbPages: "v1.secret-token-marker" } });
+    const exp = await req("/api/account/export");
+    check(!(await exp.text()).includes("secret-token-marker"), "data export leaves out Facebook tokens");
+    if (deskAfter) await db.socialDesk.update({ where: { id: deskAfter.id }, data: { fbPages: deskBefore?.fbPages ?? "" } });
   }
 
   await db.project.delete({ where: { id: P } }).catch(() => undefined);
