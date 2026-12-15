@@ -113,7 +113,7 @@ The e2e test creates a book, uploads a generated .docx (dialogue, slang, italics
 
 ```
 prisma/schema.prisma        data model (projects, chapters, paragraphs, suggestions, decisions, jobs, versions, exports, audit)
-src/lib/doc/                import (DOCX/TXT/MD), internal document model, deterministic edit assembly
+src/lib/doc/                import (DOCX/EPUB/TXT/MD), internal document model, deterministic edit assembly
 src/lib/ai/                 provider layer: Claude implementation, offline rules, prompts, schemas
 src/lib/editor/             ingest, job pipeline, suggestion validation, decisions/undo, versions, review data
 src/lib/export/             approved/draft DOCX, export verification, editorial report

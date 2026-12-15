@@ -4,7 +4,7 @@ import { getOrCreateDesk } from "@/lib/social/desk";
 import { uploadDeskManuscript } from "@/lib/social/manuscript";
 import { MAX_UPLOAD_BYTES, ImportError } from "@/lib/doc/import";
 
-// Upload the manuscript from the Social desk (multipart, field "file": DOCX, TXT or Markdown).
+// Upload the manuscript from the Social desk (multipart, field "file": DOCX, EPUB, TXT or Markdown).
 export async function POST(req: Request) {
   try {
     const user = await requireUser();

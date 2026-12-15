@@ -43,12 +43,12 @@ export function Uploader({ projectId, hasChapters, disabled }: { projectId: stri
         className={`rounded-lg border-2 border-dashed p-6 text-center text-sm ${drag ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]" : "border-[var(--color-line)]"}`}
       >
         <p className="font-medium">{hasChapters ? "Add more chapters or a revised version" : "Upload your manuscript"}</p>
-        <p className="mt-1 muted">Word (.docx), plain text (.txt) or Markdown (.md), up to 25 MB. A single chapter is fine.</p>
+        <p className="mt-1 muted">Word (.docx), EPUB (.epub), plain text (.txt) or Markdown (.md), up to 25 MB. A single chapter is fine.</p>
         <div className="mt-3 flex justify-center gap-2">
           <button type="button" className="btn-primary" disabled={busy || disabled} onClick={() => input.current?.click()}>{busy ? "Reading your manuscript…" : "Choose file"}</button>
           <button type="button" className="btn-ghost" disabled={busy || disabled} onClick={() => setPaste(!paste)}>Paste text</button>
         </div>
-        <input ref={input} type="file" accept=".docx,.txt,.md,.markdown" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) sendFile(f); e.target.value = ""; }} aria-label="Manuscript file" />
+        <input ref={input} type="file" accept=".docx,.epub,.txt,.md,.markdown" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) sendFile(f); e.target.value = ""; }} aria-label="Manuscript file" />
         {disabled && <p className="mt-2 text-xs muted">Uploads are paused while the editor is working.</p>}
       </div>
       {paste && (

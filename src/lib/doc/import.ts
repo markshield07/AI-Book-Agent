@@ -1,4 +1,4 @@
-// Manuscript intake: DOCX / TXT / Markdown / pasted text -> structured chapters.
+// Manuscript intake: DOCX / EPUB / TXT / Markdown / pasted text -> structured chapters.
 // Unsupported formats are refused with an explanation rather than half-imported.
 
 import mammoth from "mammoth";
@@ -20,8 +20,8 @@ export class ImportError extends Error {
   }
 }
 
-export const SUPPORTED_EXTENSIONS = [".docx", ".txt", ".md", ".markdown"];
-export const PLANNED_EXTENSIONS = [".rtf", ".pdf", ".epub", ".doc", ".odt", ".pages"];
+export const SUPPORTED_EXTENSIONS = [".docx", ".epub", ".txt", ".md", ".markdown"];
+export const PLANNED_EXTENSIONS = [".rtf", ".pdf", ".doc", ".odt", ".pages", ".kcb", ".kpf", ".mobi", ".azw", ".azw3"];
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 // A .docx is a zip. A tiny "zip bomb" can expand to many gigabytes and crash the app, so the
 // declared uncompressed size is checked before anything is unpacked. A real 300,000-word
@@ -30,25 +30,26 @@ export const MAX_DOCX_UNCOMPRESSED_BYTES = 300 * 1024 * 1024;
 export const MAX_DOCX_ENTRIES = 5000;
 
 /** Refuse zip bombs by reading the zip directory (sizes are declared there; nothing is unpacked). */
-export async function checkDocxSize(data: Buffer): Promise<void> {
+export async function checkDocxSize(data: Buffer, what = "Word document"): Promise<JSZip> {
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(data);
   } catch {
-    throw new ImportError("We couldn't read this Word document. It may be corrupt or password-protected.");
+    throw new ImportError(`We couldn't read this ${what}. It may be corrupt or password-protected.`);
   }
   const entries = Object.values(zip.files);
-  if (entries.length > MAX_DOCX_ENTRIES) throw new ImportError("This Word document has an unusual structure and can't be imported safely.");
+  if (entries.length > MAX_DOCX_ENTRIES) throw new ImportError(`This ${what} has an unusual structure and can't be imported safely.`);
   let total = 0;
   for (const f of entries) {
     if (f.dir) continue;
     const declared = (f as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize;
     if (typeof declared !== "number" || !Number.isFinite(declared) || declared < 0)
-      throw new ImportError("This Word document has an unusual structure and can't be imported safely.");
+      throw new ImportError(`This ${what} has an unusual structure and can't be imported safely.`);
     total += declared;
   }
   if (total > MAX_DOCX_UNCOMPRESSED_BYTES)
-    throw new ImportError("This Word document unpacks to more than 300 MB, which is far larger than any manuscript. It can't be imported safely.");
+    throw new ImportError(`This ${what} unpacks to more than 300 MB, which is far larger than any manuscript. It can't be imported safely.`);
+  return zip;
 }
 
 interface RawBlock {
@@ -67,17 +68,23 @@ export async function importManuscript(fileName: string, data: Buffer): Promise<
   const ext = extensionOf(fileName);
   if (data.length === 0) throw new ImportError("The file is empty.");
   if (data.length > MAX_UPLOAD_BYTES) throw new ImportError("The file is larger than the 25 MB limit.");
+  if (ext === ".kcb") {
+    throw new ImportError(
+      "A .kcb file is a Kindle Create project: it only points to a folder on the computer where it was made and holds none of the book's text. Upload the Word file the book was made from (.docx), or the .epub, instead."
+    );
+  }
   if (PLANNED_EXTENSIONS.includes(ext)) {
     throw new ImportError(
-      `${ext.toUpperCase().slice(1)} files aren't supported yet. Please save your manuscript as a Word document (.docx) or plain text (.txt) and upload that instead.`
+      `${ext.toUpperCase().slice(1)} files aren't supported yet. Please save your manuscript as a Word document (.docx), an EPUB (.epub) or plain text (.txt) and upload that instead.`
     );
   }
   if (ext === ".docx") return importDocx(data);
+  if (ext === ".epub") return importEpub(data);
   if (ext === ".txt" || ext === ".md" || ext === ".markdown") {
     const text = decodeText(data);
     return ext === ".txt" ? importPlainText(text) : importMarkdown(text);
   }
-  throw new ImportError("This file type isn't supported. Upload a .docx, .txt or .md file.");
+  throw new ImportError("This file type isn't supported. Upload a .docx, .epub, .txt or .md file.");
 }
 
 function decodeText(data: Buffer): string {
@@ -97,7 +104,7 @@ export async function importDocx(data: Buffer): Promise<ImportResult> {
   if (data.length < 4 || data[0] !== 0x50 || data[1] !== 0x4b) {
     throw new ImportError("This file isn't a valid Word document. It may be corrupt or an older .doc file.");
   }
-  await checkDocxSize(data);
+  await checkDocxSize(data, "Word document");
   let html: string;
   const messages: string[] = [];
   let images = 0;
@@ -174,6 +181,106 @@ export async function importDocx(data: Buffer): Promise<ImportResult> {
   return buildResult(blocks, warnings, images);
 }
 
+// ---------- EPUB ----------
+
+/** Resolves an href inside the EPUB relative to a base file; never leaves the archive root. */
+function epubPath(base: string, href: string): string {
+  const dir = base.includes("/") ? base.slice(0, base.lastIndexOf("/") + 1) : "";
+  const parts: string[] = [];
+  for (const seg of (dir + decodeURIComponent(href.split("#")[0])).split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  return parts.join("/");
+}
+
+/**
+ * EPUB (e.g. exported from Kindle Create, Vellum, Atticus or Calibre): the reading order comes
+ * from the package's spine; each XHTML file's headings, paragraphs and quotes become blocks.
+ * DRM-protected books (bought from a store) can't be read and are refused with an explanation.
+ */
+export async function importEpub(data: Buffer): Promise<ImportResult> {
+  if (data.length < 4 || data[0] !== 0x50 || data[1] !== 0x4b) throw new ImportError("This file isn't a valid EPUB. It may be corrupt.");
+  const zip = await checkDocxSize(data, "EPUB");
+  const read = async (path: string) => (await zip.file(path)?.async("string")) ?? null;
+  const encryption = await read("META-INF/encryption.xml");
+  // Font obfuscation is harmless; anything else encrypted means DRM.
+  if (encryption && /<(?:\w+:)?EncryptedData\b/.test(encryption) && /Algorithm="(?!http:\/\/www\.idpf\.org\/2008\/embedding|http:\/\/ns\.adobe\.com\/pdf\/enc#RC)/.test(encryption))
+    throw new ImportError("This EPUB is copy-protected (DRM), so its text can't be read. Upload the original manuscript (.docx) or a DRM-free EPUB instead.");
+  const container = await read("META-INF/container.xml");
+  const opfPath = container?.match(/<(?:\w+:)?rootfile\b[^>]*\bfull-path="([^"]+)"/)?.[1];
+  const opf = opfPath ? await read(opfPath) : null;
+  if (!opfPath || !opf) throw new ImportError("This EPUB is missing its table of contents file, so the chapter order can't be read.");
+  const pkg = parse(opf, { lowerCaseTagName: true });
+  const manifest = new Map<string, { href: string; type: string; props: string }>();
+  for (const item of pkg.querySelectorAll("item")) {
+    const id = item.getAttribute("id");
+    const href = item.getAttribute("href");
+    if (id && href) manifest.set(id, { href, type: item.getAttribute("media-type") ?? "", props: item.getAttribute("properties") ?? "" });
+  }
+  const spine = pkg.querySelectorAll("itemref")
+    .filter((r) => r.getAttribute("linear") !== "no")
+    .map((r) => manifest.get(r.getAttribute("idref") ?? ""))
+    .filter((m): m is { href: string; type: string; props: string } => Boolean(m) && /x?html/.test(m!.type) && !/\bnav\b/.test(m!.props));
+  if (!spine.length) throw new ImportError("This EPUB has no readable chapters in its reading order.");
+  const title = decodeEntities(opf.match(/<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/i)?.[1]?.replace(/<[^>]+>/g, "").trim() ?? "");
+
+  const blocks: RawBlock[] = [];
+  let images = 0;
+  if (title) blocks.push({ kind: "title", text: title, marks: [] });
+  const BLOCK_TAGS = new Set(["p", "div", "section", "article", "blockquote", "ul", "ol", "li", "table", "tbody", "tr", "td", "figure", "aside", "header", "footer", "main", "h1", "h2", "h3", "h4", "h5", "h6"]);
+  const walk = (el: HTMLElement, inQuote: boolean) => {
+    for (const child of el.childNodes) {
+      if (child.nodeType !== NodeType.ELEMENT_NODE) continue;
+      const c = child as HTMLElement;
+      const tag = c.tagName?.toLowerCase();
+      const role = `${c.getAttribute("epub:type") ?? ""} ${c.getAttribute("role") ?? ""}`;
+      if (tag === "img" || tag === "svg" || tag === "image") { images++; continue; }
+      if (tag === "script" || tag === "style" || tag === "nav" || /\b(footnote|endnote|rearnote|doc-footnote|doc-endnote|pagebreak|doc-pagebreak)\b/.test(role)) continue;
+      if (/^h[1-6]$/.test(tag)) {
+        const { text, marks } = epubHeading(c);
+        if (text.trim()) blocks.push({ kind: "heading", level: Number(tag[1]), text, marks });
+      } else if (tag === "blockquote") walk(c, true);
+      else if (tag === "p" || tag === "li" || ((tag === "div" || tag === "section") && !c.childNodes.some((n) => n.nodeType === NodeType.ELEMENT_NODE && BLOCK_TAGS.has((n as HTMLElement).tagName?.toLowerCase())))) {
+        images += c.querySelectorAll("img, svg, image").length;
+        const { text, marks } = inlineText(c, true);
+        if (text.trim()) blocks.push({ kind: inQuote ? "blockquote" : "body", text, marks });
+      } else walk(c, inQuote);
+    }
+  };
+  for (const item of spine) {
+    const path = epubPath(opfPath, item.href);
+    const xhtml = await read(path);
+    if (xhtml == null) continue;
+    const doc = parse(xhtml, { lowerCaseTagName: true, comment: false });
+    walk(doc.querySelector("body") ?? doc, false);
+  }
+  if (!blocks.some((b) => b.kind !== "title")) throw new ImportError("This EPUB doesn't contain any text we could read.");
+  const warnings: ImportWarning[] = [];
+  if (images > 0)
+    warnings.push({ level: "warning", message: `Your EPUB contains ${images} image${images > 1 ? "s" : ""}. Images aren't carried into the edited manuscript yet; the text around them was imported.` });
+  warnings.push({ level: "info", message: "Imported from an EPUB. Check the chapter list: ebook files sometimes include a cover, title page or table of contents as their own sections." });
+  return buildResult(blocks, warnings, images);
+}
+
+/**
+ * Ebook tools often split a chapter heading into a label and a name
+ * (<span class="label">Chapter One</span> <span class="name">The Keeper's Daughter</span>, or a <br/>).
+ * Joined as "Chapter One: The Keeper's Daughter" so it reads like the manuscript's heading.
+ */
+function epubHeading(h: HTMLElement): { text: string; marks: Mark[] } {
+  const whole = inlineText(h, true);
+  const parts = h.childNodes.filter((n) => n.nodeType === NodeType.ELEMENT_NODE && (n as HTMLElement).tagName?.toLowerCase() !== "br") as HTMLElement[];
+  const label = parts.length >= 2 ? inlineText(parts[0], true).text : "";
+  if (!label || !/^(chapter|part|book|prologue|epilogue|interlude)\b|^\d+\.?$|^[ivxlc]+\.?$/i.test(label) || /[:.\u2014-]$/.test(label)) return whole;
+  const rest = whole.text.startsWith(label) ? whole.text.slice(label.length).replace(/^[\s\n]+/, "") : "";
+  if (!rest) return whole;
+  const text = `${label}: ${rest}`;
+  const shift = text.length - whole.text.length;
+  return { text, marks: whole.marks.map((m) => (m.start >= label.length ? { ...m, start: m.start + shift, end: m.end + shift } : m)) };
+}
+
 /** Does the .docx still contain tracked changes or comments? (Read from the zip's XML.) */
 async function wordReviewMarks(data: Buffer): Promise<{ tracked: boolean; comments: boolean }> {
   try {
@@ -186,12 +293,13 @@ async function wordReviewMarks(data: Buffer): Promise<{ tracked: boolean; commen
   }
 }
 
-function inlineText(el: HTMLElement): { text: string; marks: Mark[] } {
+function inlineText(el: HTMLElement, collapseSpace = false): { text: string; marks: Mark[] } {
   let text = "";
   const marks: Mark[] = [];
   const visit = (node: Node, italic: boolean, bold: boolean) => {
     if (node.nodeType === NodeType.TEXT_NODE) {
-      const t = decodeEntities(node.rawText);
+      // EPUB XHTML is often pretty-printed: its line breaks and indents are layout, not text.
+      const t = collapseSpace ? decodeEntities(node.rawText.replace(/[ \t\r\n]+/g, " ")) : decodeEntities(node.rawText);
       if (!t) return;
       const start = text.length;
       text += t;
