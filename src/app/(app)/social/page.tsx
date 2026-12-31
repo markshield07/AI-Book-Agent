@@ -132,7 +132,7 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
               {group.map((p) => <PostCard key={p.id} post={toPostView(p)} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady && Boolean(p.platform === "tiktok" ? desk.bufferTiktokChannel : desk.bufferFacebookChannel)} facebookReady={fbReady} />)}
             </div>
           ) : (
-            <PostCard key={group[0].id} post={toPostView(group[0])} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady && Boolean(p.platform === "tiktok" ? desk.bufferTiktokChannel : desk.bufferFacebookChannel)} facebookReady={fbReady} />
+            <PostCard key={group[0].id} post={toPostView(group[0])} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady && Boolean(group[0].platform === "tiktok" ? desk.bufferTiktokChannel : desk.bufferFacebookChannel)} facebookReady={fbReady} />
           )
         )}
         {posts.length > 0 && day >= today && liveIdeas < desk.postsPerDay && !running && (
