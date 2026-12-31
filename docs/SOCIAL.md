@@ -68,3 +68,18 @@ Optional experimental reporting requires a personal Buffer API key. Set SOCIAL_B
 Ads → Sales test suggests one Facebook test using the remaining approval allowance, up to $5 total. Enter comparable organic numbers before paid traffic. Exclude externally boosted posts from the input. The test requires at least 100 views each, three older observations within 30 days and at least three clicks on the candidate with a click rate at least 50% above the earlier median. These are pilot rules, not statistical significance. Engagement ideas remain available separately. The weekly meter tracks local approvals only. Check actual spend and set a campaign end and lifetime limit in Meta. No ad API is called.
 
 Verify locally with npm run typecheck and npx vitest run tests/unit/campaign.test.ts tests/unit/social.test.ts against a test database. Check the weekly route and a controlled Buffer schedule before using real campaigns. No new dependencies or migration.
+
+## Animation Studio
+
+Open Studio or Animate on a TikTok card. Studio uses the current draft as a starting point. It never approves, schedules, or edits the underlying post. Select a Library image, local JPG/PNG/WebP, MP4/MOV/WebM up to 100 MB, or a text-only backdrop. The browser must decode the chosen file. A local upload is temporary. Fit full frame preserves a cover in portrait format. A clip starts at zero, loops if short and is silent. Use authorized media and check the preview, copy and any disclosures before posting.
+
+Auto chooses a motion design for stills and a character cut for scene-oriented drafts or clips. Override either mode. Motion animates type, light, transitions and framing. Character uses real footage or optionally requests new movement from a still. A still by itself never counts as character footage. Review the three beats, play the cut, then export with the tab visible. Download the 10-second 1080 × 1920 canvas recording and copy the post. Prefer an H.264 MP4 capable browser. The Studio explicitly shows WebM when MP4 recording is unavailable. It does not retain the local cut or video after navigation. Add music separately in the publishing app if desired.
+
+### Optional providers
+
+Hosted settings require APP_PASSWORD. Keep credentials server-side. Both services default off. AI_PROVIDER=rules disables both, including during CI. To enable a service set its key and a positive daily attempt count and restart. These settings only affect the Studio. They do not change the existing manuscript editor or automated daily draft provider.
+
+- OPENAI_API_KEY and STUDIO_ASTRA_DAILY enable GPT-6.3 Astra via the Responses API. Direct with Astra sends the title, author, current copy, mode and a JPEG frame when selected. It suggests short lines, shot direction, a mode and color treatment, description and tags. No full manuscript is sent by this action. Treat copy as marketing, never a verified quotation.
+- RUNWAYML_API_SECRET and STUDIO_RUNWAY_DAILY enable a separately billed Runway Gen-4 Turbo character render. With an authorized fictional reference select Character and check the direction. Only the JPEG frame and direction go to Runway. New footage is generated at 720 × 1280 and composited in the full-HD layout. Jobs may take minutes. Resume retrieves the same job from this browser while the provider output is available. Save promptly. Forgetting a job does not cancel the provider charge.
+
+The limits count attempts across the author workspace per UTC day, including failures. A missing or invalid cap disables new requests. Valid integers are 0–999 with an effective maximum of 100. Set provider budgets separately. No provider is called on page load and neither operation publishes or buys ads.

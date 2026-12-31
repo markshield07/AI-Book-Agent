@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { decidePostAction, editPostAction, sendToBufferAction } from "@/app/(app)/social/actions";
 import { GOAL_LABEL, PLATFORM_LABEL, PLACEHOLDER_RE, formatTime } from "@/lib/social/constants";
@@ -187,6 +188,7 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
                   <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "undo"))}>Undo</button>
                 </>
               )}
+              {tt && !hasBlanks && post.status !== "rejected" && <Link className="btn-social min-h-11" href={`/social/studio?post=${post.id}`}>Animate</Link>}
               <button className="btn-ghost min-h-11" onClick={() => setPreviewing(true)}>{tt ? "Play preview" : "Preview"}</button>
               {!tt && post.status !== "rejected" && (
                 <button className="btn-ghost min-h-11" onClick={() => setPanel(panel === "graphic" ? "" : "graphic")}>{panel === "graphic" ? "Hide graphic" : "Make graphic"}</button>
