@@ -195,7 +195,7 @@ export function AnimationStudio({title,author,images,posts,limits,terms}:{
         <section className="card space-y-3 p-4">
           <h2 className="font-serif text-xl">Story &amp; posting copy</h2>
           {(["hook","turn","description","hashtags"] as const).map(k=><label className="label capitalize" key={k}>{k}
-            <textarea className="input mt-1" rows={k==="description"?4:2} value={copy[k]} maxLength={k==="hook"||k==="turn"?125:2200}
+            <textarea aria-label={k} className="input mt-1" rows={k==="description"?4:2} value={copy[k]} maxLength={k==="hook"||k==="turn"?125:2200}
               onChange={e=>setCopy({...copy,[k]:e.target.value})}/>
           </label>)}
           <div className="flex flex-wrap gap-2"><CopyButton text={copy.description} label="Copy caption"/><CopyButton text={copy.hashtags} label="Copy hashtags"/><CopyButton text={caption} className="btn-social" label="Copy full post"/></div>
