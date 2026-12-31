@@ -45,6 +45,7 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
       {running && <AutoRefresh />}
       <h1 className="font-serif text-3xl">{title}</h1>
       <p className="mt-1 muted">Social desk · week of {dayLabel(monday).long.replace(/^\w+, /, "")}. Approve, edit or reject each draft.</p>
+      <Link href="/social/week" className="btn-social mt-4">Review the next 7 days</Link>
       <section className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="This week">
         <Stat label="To review" value={count("draft")} />
         <Stat label="Approved" value={count("approved") + count("posted")} />
@@ -128,10 +129,10 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
           group.length > 1 ? (
             <div key={group[0].ideaId} className="space-y-2 rounded-2xl border border-dashed border-[var(--color-line)] p-2">
               <p className="px-2 text-xs muted">One idea, drafted for TikTok and Facebook. Approve each version on its own.</p>
-              {group.map((p) => <PostCard key={p.id} post={toPostView(p)} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady} facebookReady={fbReady} />)}
+              {group.map((p) => <PostCard key={p.id} post={toPostView(p)} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady && Boolean(p.platform === "tiktok" ? desk.bufferTiktokChannel : desk.bufferFacebookChannel)} facebookReady={fbReady} />)}
             </div>
           ) : (
-            <PostCard key={group[0].id} post={toPostView(group[0])} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady} facebookReady={fbReady} />
+            <PostCard key={group[0].id} post={toPostView(group[0])} images={imageViews} bookTitle={desk.bookTitle} authorName={desk.authorName} bufferReady={bufferReady && Boolean(p.platform === "tiktok" ? desk.bufferTiktokChannel : desk.bufferFacebookChannel)} facebookReady={fbReady} />
           )
         )}
         {posts.length > 0 && day >= today && liveIdeas < desk.postsPerDay && !running && (

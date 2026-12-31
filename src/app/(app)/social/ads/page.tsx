@@ -1,3 +1,4 @@
+import { salesTest } from "@/lib/social/campaign";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getOrCreateDesk } from "@/lib/social/desk";
@@ -9,12 +10,15 @@ export default async function AdsPage() {
   const user = await requireUser();
   const desk = await getOrCreateDesk(user.id);
   const week = weekStart(todayKey());
-  const [spent, candidates, approved, ideas] = await Promise.all([
+  const [spent, ranked, approved, ideas, sales] = await Promise.all([
     weekSpend(desk.id, week),
     boostCandidates(desk.id),
     db.socialPost.findMany({ where: { deskId: desk.id, boostWeek: week, boostStatus: { in: ["approved", "declined"] } }, orderBy: { updatedAt: "desc" } }),
     db.socialPost.findMany({ where: { deskId: desk.id, platform: "facebook", boostIdea: { gt: 0 }, status: { in: ["draft", "approved"] }, date: { gte: week } }, orderBy: [{ date: "asc" }, { time: "asc" }], take: 10 }),
+    db.socialPost.findMany({ where: { deskId: desk.id, platform: "facebook", status: "posted", goal: "sales", postedAt: { gte: new Date(Date.now() - 30 * 86_400_000) } } }),
   ]);
+  const { pick, measured } = salesTest(sales, desk.weeklyAdCap - spent, new Date());
+  const candidates = ranked.filter(c => c.post.id !== pick?.post.id);
   const pct = desk.weeklyAdCap ? Math.min(100, (spent / desk.weeklyAdCap) * 100) : 100;
 
   return (
@@ -29,7 +33,19 @@ export default async function AdsPage() {
       </section>
 
       <section className="card mt-4 p-5">
-        <h2 className="font-medium">Ready to boost</h2>
+        <h2 className="font-medium">Sales test · Facebook</h2>
+        <p className="mt-1 text-sm muted">Enter organic link clicks and views after 24 hours, including zero clicks. Exclude paid traffic. Clicks indicate interest and cannot confirm purchases.</p>
+        {pick ? (
+          <div className="mt-3 space-y-2">
+            <p className="font-medium">{pick.post.headline}</p>
+            <p className="text-sm">{pick.post.clicks} clicks on {pick.post.views} views ({(pick.rate * 100).toFixed(2)}%) vs. {(pick.median * 100).toFixed(2)}% median for {pick.sample} earlier sales posts. Suggested total test budget ${pick.amount}.</p>
+            <BoostControls postId={pick.post.id} suggested={pick.amount} status="" amount={0} />
+          </div>
+        ) : <p className="mt-2 text-sm">Hold the budget. {measured} usable posts in 30 days. A test needs at least $3 left, three earlier posts and a 1–7 day old winner with 3+ clicks that beats the median by at least 50%. Each post needs 100+ views.</p>}
+      </section>
+      <section className="card mt-4 p-5">
+        <h2 className="font-medium">Other engagement ideas</h2>
+        <p className="text-sm muted">These rank by interactions and may lack click data. Use the sales test above for traffic decisions.</p>
         {candidates.length === 0 ? (
           <p className="mt-2 text-sm muted">Nothing yet. Once Facebook posts are live, enter their numbers (Approve tab, or Results) and the best performers show up here.</p>
         ) : (

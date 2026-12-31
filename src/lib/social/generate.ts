@@ -1,6 +1,7 @@
 // Turns a day into draft posts: plans the slots from the desk's goal mix, asks the writer,
 // then validates every draft before it is saved. A draft is thrown away (never "fixed")
 // if it quotes words that aren't in the book, touches a spoiler zone or is too long.
+import { facebookSalesCopy } from "./campaign";
 import { randomUUID } from "node:crypto";
 import type { SocialDesk } from "@prisma/client";
 import { db, writeTransaction } from "../db";
@@ -161,7 +162,10 @@ export async function generateDrafts(deskId: string, date: string, writer: Socia
     for (const d of list) {
       const slot = pool.find((s) => s.slot === d.slot);
       if (!slot || used.has(d.slot)) continue;
-      const c = checkDraft(d, book, terms);
+      const draft = slot.goal === "sales"
+        ? { ...d, facebook: { ...d.facebook, caption: facebookSalesCopy(d.facebook.caption, desk.amazonUrl) } }
+        : d;
+      const c = checkDraft(draft, book, terms);
       // A slot that must quote the book only counts if it really carries a verified quote.
       const ok = c.ok && (!slot.quote || c.quoteChapter > 0);
       if (!ok) {
@@ -169,7 +173,7 @@ export async function generateDrafts(deskId: string, date: string, writer: Socia
         continue;
       }
       used.add(d.slot);
-      accepted.push({ d, slot, quoteChapter: c.ok ? c.quoteChapter : 0 });
+      accepted.push({ d: draft, slot, quoteChapter: c.ok ? c.quoteChapter : 0 });
     }
   };
   consider(posts, slots);

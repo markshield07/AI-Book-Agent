@@ -133,6 +133,7 @@ export interface BufferScheduleInput extends BufferPostInput {
   image?: { data: Buffer; filename: string };
   /** true = Buffer sends a phone reminder at the time instead of publishing (TikTok without a video). */
   reminder?: boolean;
+  tiktokPhoto?: { aiGenerated: boolean };
 }
 
 export type BufferMode = "scheduled" | "reminder" | "draft";
@@ -145,6 +146,7 @@ export type BufferMode = "scheduled" | "reminder" | "draft";
  */
 export async function scheduleBufferPost(p: BufferScheduleInput, now = new Date()): Promise<{ id: string; mode: BufferMode; note: string }> {
   if (!/^[\w-]{6,64}$/.test(p.channelId)) throw new BufferError("Pick the Buffer channel for this platform in Library first.");
+  if (p.tiktokPhoto && (!p.image || p.reminder)) throw new BufferError("A TikTok photo needs a graphic and automatic scheduling.");
   let assets = "";
   if (p.image) {
     const org = await bufferChannelOrg(p.channelId);
@@ -155,6 +157,14 @@ export async function scheduleBufferPost(p: BufferScheduleInput, now = new Date(
   const when = +due > +now + 5 * 60_000 ? `mode: customScheduled, dueAt: ${str(due.toISOString())}` : `mode: addToQueue`;
   const type = p.reminder ? "notification" : "automatic";
   const base = `channelId: ${str(p.channelId)}, text: ${str(p.text)}, schedulingType: ${type}, ${when}${assets}`;
+  if (p.tiktokPhoto) {
+    // A failed response may mean an accepted post. Don't retry as a different post type.
+    if (+due <= +now + 5 * 60_000) throw new BufferError("Choose a later time for this photo.");
+    const metadata = `metadata: { tiktok: { isBrandOrganic: true, isAiGenerated: ${p.tiktokPhoto.aiGenerated} } }`;
+    const r = await gql<CreateResult>(`mutation { createPost(input: { ${base}, ${metadata} }) ${SELECT} }`);
+    if (!r.createPost.post?.id) throw new BufferError(r.createPost.message || "Check the TikTok queue in Buffer.");
+    return { id: r.createPost.post.id, mode: "scheduled", note: "" };
+  }
   // Some Facebook channels insist on a post type; try plain first, then with it.
   const attempts = [base, `${base}, metadata: { facebook: { type: post } }`];
   let last = "";
@@ -181,4 +191,25 @@ export async function deleteBufferPost(id: string): Promise<void> {
     `mutation { deletePost(input: { id: ${str(id)} }) { ... on DeletePostSuccess { id } ... on MutationError { message } } }`
   );
   if (r.deletePost?.message) throw new BufferError(`Buffer: ${r.deletePost.message}`);
+}
+
+// Experimental personal-key metrics. Generic "clicks" may include expanding a post,
+// so never write them into the outbound link-click field used for ad decisions.
+export async function readBufferSnapshot(id: string, channel: string, now: Date) {
+  if (!channel || !/^[\w-]{6,64}$/.test(id)) return null;
+  const { post } = await gql<{ post: {
+    id: string; channelId: string; status: string; sentAt?: string;
+    metrics?: { type: string; value: number }[];
+  } | null }>(`query { post(input: { id: ${str(id)} }) { id channelId status sentAt metrics { type value } } }`);
+  if (!post || post.id !== id || post.channelId !== channel || post.status !== "sent" || !post.sentAt) return null;
+  const postedAt = new Date(post.sentAt);
+  const age = +now - +postedAt;
+  if (!(age >= 86_400_000 && age <= 7 * 86_400_000) || !Array.isArray(post.metrics)) return null;
+  const count = (type: string) => {
+    const v = post.metrics?.find(m => m.type === type)?.value;
+    return v != null && Number.isInteger(v) && v >= 0 && v <= 2147483647 ? v : null;
+  };
+  const views = count("views");
+  if (!views) return null;
+  return { postedAt, views, likes: count("reactions"), comments: count("comments"), shares: count("shares") };
 }

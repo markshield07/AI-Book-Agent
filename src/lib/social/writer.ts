@@ -2,6 +2,7 @@
 // slots (time + goal); every idea comes back as a TikTok video script AND a Facebook
 // graphic + caption. Runs on the owner's Claude subscription through Claude Code,
 // or on offline templates (AI_PROVIDER=rules, used by tests and CI). Never publishes.
+import { campaignBrief } from "./campaign";
 import { z } from "zod";
 import { callClaudeJson, type PromptImage } from "../ai/claude-code";
 import { configuredProviderName } from "../ai";
@@ -86,7 +87,7 @@ Hard rules, no exceptions:
   - followers: the author's own story, behind the scenes, trends, nostalgia and polls that invite comments.
 - Every idea is written twice, once per platform, sharing the same hook and quote:
   - "tiktok": a short video the author films herself. "headline" is the on-screen hook text (one line), "beats" is a shot list of 3 to 6 short lines with timings, and "caption" ends with "Link in bio." when the goal is sales, then 3 to 5 relevant hashtags.
-  - "facebook": a square graphic plus a caption. "headline" is the text printed on the graphic (at most 20 words). The caption is warm and conversational and, for sales, says "Link in the comments." (never paste the link). "boost_idea" may suggest 3 to 7 dollars if the post is worth boosting once it does well on its own; otherwise 0.
+  - "facebook": a square graphic plus a caption. "headline" is the text printed on the graphic (at most 20 words). The caption is warm and conversational and, for sales, invites readers to find the book on Amazon. Never promise a comment or paste a URL. The app appends the configured Amazon link. "boost_idea" may suggest 3 to 7 dollars if the post is worth boosting once it does well on its own; otherwise 0.
 - Vary the formats ("kind"): hook quote, POV teaser, character card, nostalgia list, poll, behind the scenes, trend, review ask, thank you, reader question, first lines, tropes, day in the life, shout-out to other Black authors or readers.
 - Book quotes: slots marked "MUST quote the book" have to use a verbatim line from the excerpt. Pick lines with voice, heat or tension that make a stranger want chapter one; never a line from a spoiler zone.
 - Style images: when the brief lists the author's style images, every idea uses one: pick the one that best fits and put its number in "image" (vary them across the day; 0 only when none is listed). The Facebook graphic is printed on that image, so the headline must suit it, and the TikTok shot list should use it (as the opening frame, a backdrop or a mood shot) and match its look.
@@ -104,7 +105,7 @@ export function draftUserPrompt(r: DraftRequest): string {
     b.audience && `Audience: ${b.audience}`,
     `Brand voice (most important): ${b.voice.trim() || DEFAULT_VOICE}`,
     b.lookNotes && `Visual look of the brand (for shot lists and graphics): ${b.lookNotes}`,
-    b.amazonUrl ? `Amazon link (do not paste it into captions; it is added in comments/bio): ${b.amazonUrl}` : "",
+    campaignBrief(r.date),
     "",
     `Posting date: ${r.date}.`,
     "Slots to fill:",
@@ -178,7 +179,7 @@ export class RulesSocialWriter implements SocialWriter {
             caption: `${t}: Black love, free to read with Kindle Unlimited. Link in bio.\n#BlackBookTok #BlackRomance #BlackAuthors #kindleunlimited`,
             beats: ["0-3s: hook text over a slow pan of the cover", "3-8s: mood footage from the style board", 'End: cover + "Free on KU"'],
           },
-          facebook: { headline: hook, caption: `${t} is free to read with Kindle Unlimited. Link in the comments.`, boost_idea: 5 },
+          facebook: { headline: hook, caption: `${t} is available with Kindle Unlimited.`, boost_idea: 5 },
         };
       }
       if (s.goal === "reviews")

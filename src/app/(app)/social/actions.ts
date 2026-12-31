@@ -13,10 +13,10 @@ import { decideBoost, BoostError, normalizeMix } from "@/lib/social/results";
 import { removeStyleImage } from "@/lib/social/images";
 import { queueApprovedPost, unqueuePost, parseGraphic } from "@/lib/social/queue";
 import { openPages } from "@/lib/social/facebook";
-import { createBufferDraft, BufferError } from "@/lib/social/buffer";
+import { bufferConfigured, createBufferDraft, BufferError } from "@/lib/social/buffer";
 import { findSpoilerTerm, spoilerTerms } from "@/lib/social/book";
 import { CAPTION_LIMIT, PLACEHOLDER_RE, formatTime, type Platform } from "@/lib/social/constants";
-import { dayLabel, isDateKey, todayKey, weekStart } from "@/lib/social/dates";
+import { weekDays, dayLabel, isDateKey, todayKey, weekStart } from "@/lib/social/dates";
 import { providerInfo } from "@/lib/ai";
 
 const s = (f: FormData, k: string, max = 2000) => String(f.get(k) ?? "").trim().slice(0, max);
@@ -111,6 +111,22 @@ export async function requestDraftsAction(_: ActionState, form: FormData): Promi
   return { message: "Claude is writing drafts. They'll appear here in a minute or two." };
 }
 
+export async function draftWeekAction(_: ActionState, _form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const desk = await getOrCreateDesk(user.id);
+  if (!desk.bookTitle && !desk.projectId) return { error: "Set up the book in Library first." };
+  if (desk.genRequested || desk.genStatus === "running") return { error: "Wait for the current drafts to finish." };
+  const days = weekDays(todayKey());
+  const existing = await db.socialPost.findMany({
+    where: { deskId: desk.id, date: { in: days }, status: { not: "rejected" } }, select: { date: true },
+  });
+  const missing = days.filter(day => !existing.some(p => p.date === day));
+  if (!missing.length) return { message: "Every day has content. Open a day to request more options." };
+  await requestDrafts(desk.id, missing);
+  refresh();
+  return { message: "Queued " + missing.length + " days for drafting. Nothing has been approved." };
+}
+
 export async function startFreshAction(_: ActionState, _form: FormData): Promise<ActionState> {
   const user = await requireUser();
   const desk = await getOrCreateDesk(user.id);
@@ -146,18 +162,24 @@ async function approvalProblems(post: { platform: string; headline: string; capt
   return null;
 }
 
-export async function decidePostAction(postId: string, decision: "approve" | "reject" | "undo" | "posted", graphic?: string): Promise<ActionState> {
+export async function decidePostAction(postId: string, decision: "approve" | "reject" | "undo" | "posted", graphic?: string, photo?: { aiGenerated: boolean; caption: string; headline: string; date: string; time: string }): Promise<ActionState> {
   const user = await requireUser();
   if (!["approve", "reject", "undo", "posted"].includes(decision)) return { error: "Unknown action." };
   const post = await getOwnedPost(String(postId), user.id);
+  const image = parseGraphic(graphic);
+  if (photo && (decision !== "approve" || post.platform !== "tiktok" || !image || typeof photo.aiGenerated !== "boolean" ||
+      !bufferConfigured() || !post.desk.bufferTiktokChannel || post.bufferPostId || post.fbPostId ||
+      photo.caption !== post.caption || photo.headline !== post.headline || photo.date !== post.date || photo.time !== post.time)) {
+    return { error: "Refresh the draft, check the TikTok connection and preview the photo again." };
+  }
   if (decision === "approve") {
     const problem = await approvalProblems(post);
     if (problem) return { error: problem };
   }
   const status = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : decision === "posted" ? "posted" : "draft";
   if (decision === "posted" && post.status !== "approved" && post.status !== "posted") return { error: "Approve the post before marking it posted." };
-  await db.socialPost.update({
-    where: { id: post.id },
+  const changed = await db.socialPost.updateMany({
+    where: { id: post.id, ...(decision === "approve" ? { status: "draft", updatedAt: post.updatedAt } : {}) },
     data: {
       status,
       reviewedAt: decision === "undo" ? null : new Date(),
@@ -165,9 +187,10 @@ export async function decidePostAction(postId: string, decision: "approve" | "re
       ...(decision === "undo" ? { postedAt: null } : {}),
     },
   });
+  if (!changed.count) return { error: "This draft changed or was already approved. Refresh before continuing." };
   await audit(`social.post_${decision}`, { userId: user.id, details: { postId: post.id } });
   if (decision === "approve") {
-    const q = await queueApprovedPost(post, user.id, new Date(), parseGraphic(graphic));
+    const q = await queueApprovedPost(post, user.id, new Date(), image, photo ? { aiGenerated: photo.aiGenerated } : undefined);
     refresh();
     const when = `${dayLabel(q.date).long} at ${formatTime(post.time)}`;
     const buf =

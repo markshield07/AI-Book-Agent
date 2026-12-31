@@ -2,6 +2,7 @@
 // independent loop) writes the social media drafts. Run alongside the web server
 // (`npm run dev` starts both). Safe to run several copies.
 import { claimJob, runJob } from "../lib/editor/pipeline";
+import { collectSocialSnapshots } from "../lib/social/snapshots";
 import { claimDraftRun, queueDailyDrafts, runDraftRun } from "../lib/social/generate";
 import { db, enableWal } from "../lib/db";
 
@@ -73,4 +74,13 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-Promise.all([loop(), socialLoop()]).finally(() => db.$disconnect());
+async function metricsLoop() {
+  if (process.env.SOCIAL_BUFFER_METRICS !== "1") return;
+  while (!stopping) {
+    await collectSocialSnapshots().catch(() => console.warn("[social] Metrics collection failed."));
+    const next = Date.now() + 6 * 3_600_000;
+    while (!stopping && Date.now() < next) await new Promise(r => setTimeout(r, 2000));
+  }
+}
+
+Promise.all([loop(), socialLoop(), metricsLoop()]).finally(() => db.$disconnect());

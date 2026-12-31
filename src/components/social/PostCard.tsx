@@ -17,6 +17,8 @@ const shortDay = (key: string) => {
 };
 
 export function PostCard({ post, images, bookTitle, authorName = "", bufferReady, facebookReady = false }: { post: PostView; images: StyleImageView[]; bookTitle: string; authorName?: string; bufferReady: boolean; facebookReady?: boolean }) {
+  const [photo, setPhoto] = useState<{ url: string; headline: string; caption: string; date: string; time: string }>();
+  const [aiGenerated, setAiGenerated] = useState(false);
   const [editing, setEditing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [panel, setPanel] = useState<"" | "graphic" | "numbers">("");
@@ -124,9 +126,33 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
                       })
                     }
                   >
-                    {schedules ? "Approve & schedule" : "Approve"}
+                    {schedules ? (tt ? "Approve & remind me" : "Approve & schedule") : "Approve"}
                   </button>
-                  <button className="btn-ghost min-h-11" disabled={pending} onClick={() => setEditing(true)}>Edit</button>
+                  {tt && bufferReady && !hasBlanks && (
+                    <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(async () => {
+                      const url = await graphicDataUrl({ src: image?.url, goal: post.goal, headline: post.headline, footer: [bookTitle, authorName].filter(Boolean).join(" · ") }, "image/jpeg");
+                      if (!url) return { error: "Could not render the photo." };
+                      setPhoto({ url, headline: post.headline, caption: post.caption, date: post.date, time: post.time });
+                      return undefined;
+                    })}>Preview TikTok photo</button>
+                  )}
+                  {photo && tt && bufferReady && (
+                    <div className="w-full space-y-2 rounded-xl border p-3 text-sm">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={photo.url} alt="TikTok photo preview" className="w-full max-w-xs" />
+                      <p className="whitespace-pre-wrap">{photo.caption}</p>
+                      <p>Buffer will publish this photo and caption with a promotional label on {shortDay(photo.date)} at {formatTime(photo.time)}. Past or imminent slots move to tomorrow. No video or reminder.</p>
+                      <label className="block"><input type="checkbox" checked={aiGenerated} onChange={e => setAiGenerated(e.target.checked)} /> Label this media as AI-generated</label>
+                      <button className="btn-social min-h-11" disabled={pending} onClick={() => run(async () => {
+                        const { url, ...review } = photo;
+                        const result = await decidePostAction(post.id, "approve", url, { ...review, aiGenerated });
+                        setPhoto(undefined);
+                        return result;
+                      })}>Approve & schedule TikTok photo</button>
+                      <button className="btn-ghost min-h-11" disabled={pending} onClick={() => setPhoto(undefined)}>Cancel</button>
+                    </div>
+                  )}
+                  <button className="btn-ghost min-h-11" disabled={pending} onClick={() => { setPhoto(undefined); setEditing(true); }}>Edit</button>
                   <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "reject"))}>Reject</button>
                 </>
               )}

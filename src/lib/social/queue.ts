@@ -20,7 +20,10 @@ export function queueDate(date: string, time: string, now = new Date()): string 
 }
 
 /** Puts an approved post in the queue. Never fails the approval: Buffer problems are saved on the post. */
-export async function queueApprovedPost(post: SocialPost & { desk: SocialDesk }, userId: string, now = new Date(), graphic?: Buffer) {
+export async function queueApprovedPost(post: SocialPost & { desk: SocialDesk }, userId: string, now = new Date(), graphic?: Buffer, photo?: { aiGenerated: boolean }) {
+  if (photo && (post.platform !== "tiktok" || !graphic || post.bufferPostId || post.fbPostId)) {
+    throw new Error("Invalid TikTok photo request.");
+  }
   const date = queueDate(post.date, post.time, now);
   const moved = date !== post.date;
   if (moved) await db.socialPost.update({ where: { id: post.id }, data: { date } });
@@ -51,8 +54,9 @@ export async function queueApprovedPost(post: SocialPost & { desk: SocialDesk },
           text: post.caption,
           date,
           time: post.time,
-          reminder: tiktok,
-          image: !tiktok && graphic ? { data: graphic, filename: `${date}-${post.id}.jpg` } : undefined,
+          reminder: tiktok && !photo,
+          tiktokPhoto: photo,
+          image: (!tiktok || photo) && graphic ? { data: graphic, filename: `${date}-${post.id}.jpg` } : undefined,
         },
         now
       );
