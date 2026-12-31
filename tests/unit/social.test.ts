@@ -445,7 +445,13 @@ describe("style images", () => {
     const real = (r: number, g: number, b: number) => sharp({ create: { width: 1600, height: 900, channels: 3, background: { r, g, b } } }).png().toBuffer();
     const [a, b] = await addStyleImages(desk.id, [{ name: "sunset.png", data: await real(200, 120, 40) }, { name: "couple.png", data: await real(30, 30, 60) }]);
     const seen: { n: number; filename: string; mime: string; width: number }[] = [];
-    const w = fakeWriter((slot) => ({ image: slot === 1 ? 2 : slot === 2 ? 99 : 1 }));
+    // Required quote slots rotate with the date. Keep every mock idea valid so
+    // a fallback writer never replaces the image selection under test.
+    const w = fakeWriter((slot) => ({
+      quote: "The block was quiet on Sundays, burned CDs spinning in every other car.",
+      quote_chapter: 2,
+      image: slot === 1 ? 2 : slot === 2 ? 99 : 1,
+    }));
     w.describeImages = async (imgs) => {
       for (const im of imgs) seen.push({ n: im.n, filename: im.filename, mime: im.mime, width: (await sharp(Buffer.from(im.data, "base64")).metadata()).width ?? 0 });
       return imgs.map((im) => ({ n: im.n, description: im.n === 1 ? "Golden hour over an LA street." : "A Black couple laughing in a 2000s car." }));
