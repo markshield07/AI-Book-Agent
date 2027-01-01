@@ -181,7 +181,12 @@ describe("drafting posts", () => {
     const w = fakeWriter((slot) =>
       slot === 1 ? { quote: "Love is a battlefield and Tate was a soldier." } : slot === 2 ? { facebook: { headline: "H", caption: "What was in the garage?", boost_idea: 9 } } : { kind: "Poll" }
     );
-    const date = addDays(todayKey(), 2);
+    // Isolate the discard checks from the separate quote-recovery pass.
+    // The worker can fill a failed mandatory slot with a verified line on some days.
+    const date = Array.from({ length: 15 }, (_, i) => addDays("2026-12-14", i)).find(day =>
+      markQuoteSlots(planDay(desk, day, [], 0), true).slice(0, 2).every(slot => !slot.quote)
+    )!;
+    expect(date).toBeDefined();
     const r = await generateDrafts(desk.id, date, w);
     expect(r.discarded.map((d) => d.slot)).toEqual(expect.arrayContaining([1, 2]));
     expect(r.created).toBe(5 - r.discarded.length);
