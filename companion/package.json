@@ -1,0 +1,1 @@
+{"name":"hearts-media-companion","version":"1.0.0","private":true,"type":"module","scripts":{"start":"node run.mjs"},"dependencies":{"@openai/codex":"0.180.0","playwright-core":"1.66.1"}}

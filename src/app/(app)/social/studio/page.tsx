@@ -11,8 +11,8 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   const user = await requireUser();
   const desk = await getOrCreateDesk(user.id);
   const { post } = await searchParams;
-  const where = { deskId: desk.id, platform: "tiktok", status: { not: "rejected" } };
-  const select = { id: true, headline: true, caption: true, imageId: true, kind: true, date: true, goal: true };
+  const where = { deskId: desk.id, platform: {in:["facebook","tiktok"]}, status: {in:["draft","approved"]} };
+  const select = { id: true, platform:true, headline: true, caption: true, imageId: true, kind: true, date: true, goal: true };
   const [picked, fresh, media, spoilers] = await Promise.all([
     typeof post === "string" ? db.socialPost.findFirst({ where: { ...where, id: post }, select }) : null,
     db.socialPost.findMany({ where: { ...where, date: { gte: todayKey() } }, select, orderBy: [{date:"asc"},{time:"asc"}], take: 30 }),

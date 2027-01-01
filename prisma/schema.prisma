@@ -370,6 +370,7 @@ model SocialDesk {
 }
 
 model SocialPost {
+  companion CompanionJob?
   id          String     @id @default(cuid())
   deskId      String
   desk        SocialDesk @relation(fields: [deskId], references: [id], onDelete: Cascade)
@@ -463,4 +464,23 @@ model StudioCharacter {
   thumbnail String
   updatedAt DateTime @updatedAt
   @@unique([deskId,name])
+}
+
+model CompanionJob {
+  id String @id @default(cuid())
+  postId String @unique
+  post SocialPost @relation(fields:[postId],references:[id],onDelete:Cascade)
+  state String @default("queued")
+  brief String
+  error String @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  result CompanionResult?
+  @@index([state,createdAt])
+}
+model CompanionResult {
+  jobId String @id
+  job CompanionJob @relation(fields:[jobId],references:[id],onDelete:Cascade)
+  poster Bytes
+  video Bytes
 }

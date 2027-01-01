@@ -8,6 +8,7 @@ import { CopyButton } from "./CopyButton";
 import { GraphicMaker } from "./GraphicMaker";
 import { MetricsForm } from "./MetricsForm";
 import type { PostView, StyleImageView } from "./types";
+import { MediaLinks } from "./CompanionPanel";
 import { imageForPost } from "./pickImage";
 import { graphicDataUrl } from "./renderGraphic";
 import { PostPreview } from "./PostPreview";
@@ -188,12 +189,13 @@ export function PostCard({ post, images, bookTitle, authorName = "", bufferReady
                   <button className="btn-ghost min-h-11" disabled={pending} onClick={() => run(() => decidePostAction(post.id, "undo"))}>Undo</button>
                 </>
               )}
-              {tt && !hasBlanks && post.status !== "rejected" && <Link className="btn-social min-h-11" href={`/social/studio?post=${post.id}`}>Open Studio</Link>}
+              {!hasBlanks && ["draft","approved"].includes(post.status) && <Link className="btn-social min-h-11" href={`/social/studio?post=${post.id}`}>Open Studio</Link>}
               <button className="btn-ghost min-h-11" onClick={() => setPreviewing(true)}>{tt ? "Play preview" : "Preview"}</button>
               {!tt && post.status !== "rejected" && (
                 <button className="btn-ghost min-h-11" onClick={() => setPanel(panel === "graphic" ? "" : "graphic")}>{panel === "graphic" ? "Hide graphic" : "Make graphic"}</button>
               )}
             </div>
+            {post.mediaState==="ready"?<MediaLinks postId={post.id}/>:post.mediaState&&<p className="text-xs muted">Creative companion · {post.mediaState}</p>}
             {post.bufferError && <p className={`mt-2 text-sm ${post.bufferPostId || post.fbPostId ? "text-amber-800" : "text-red-700"}`}>{post.bufferError}</p>}
           </>
         )}

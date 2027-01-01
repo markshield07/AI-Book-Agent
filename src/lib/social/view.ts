@@ -2,9 +2,9 @@ import type { SocialPost, SocialImage } from "@prisma/client";
 import type { PostView, StyleImageView } from "@/components/social/types";
 import { parseBeats } from "./desk";
 
-export function toPostView(p: SocialPost): PostView {
+export function toPostView(p: SocialPost & {companion?:{state:string}|null}): PostView {
   return {
-    id: p.id, date: p.date, time: p.time,
+    mediaState:p.companion?.state, id: p.id, date: p.date, time: p.time,
     platform: p.platform === "tiktok" ? "tiktok" : "facebook",
     goal: p.goal === "reviews" || p.goal === "followers" ? p.goal : "sales",
     kind: p.kind, headline: p.headline, caption: p.caption, beats: parseBeats(p.beats),

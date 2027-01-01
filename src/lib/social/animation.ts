@@ -69,7 +69,7 @@ export const stories = [
   },
 ] as const;
 
-export type Draft = { id:string; headline:string; caption:string; imageId:string; kind:string; date:string; goal:string };
+export type Draft = { platform?:string; id:string; headline:string; caption:string; imageId:string; kind:string; date:string; goal:string };
 
 export function trailerCopy(title:string, draft?:Draft, index=0) {
   if (!draft && isHearts(title)) {

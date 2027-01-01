@@ -23,7 +23,7 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
   const monday = weekStart(day);
   const days = weekDays(monday);
   const [weekPosts, images, spent] = await Promise.all([
-    db.socialPost.findMany({ where: { deskId: desk.id, date: { gte: days[0], lte: days[6] } }, orderBy: [{ date: "asc" }, { time: "asc" }] }),
+    db.socialPost.findMany({ include:{companion:{select:{state:true}}}, where: { deskId: desk.id, date: { gte: days[0], lte: days[6] } }, orderBy: [{ date: "asc" }, { time: "asc" }] }),
     db.socialImage.findMany({ where: { deskId: desk.id }, orderBy: { createdAt: "asc" } }),
     weekSpend(desk.id, weekStart(today)),
   ]);

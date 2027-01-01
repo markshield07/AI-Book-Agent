@@ -96,3 +96,7 @@ Hosted settings require APP_PASSWORD. Keep credentials server-side. Both service
 - RUNWAYML_API_SECRET and STUDIO_RUNWAY_DAILY enable a separately billed Runway Gen-4 Turbo character render. With an authorized fictional reference select Character and check the direction. Only the JPEG frame and direction go to Runway. New footage is generated at 720 × 1280 and composited in the full-HD layout. Jobs may take minutes. Resume retrieves the same job from this browser while the provider output is available. Save promptly. Forgetting a job does not cancel the provider charge.
 
 The limits count attempts across the author workspace per UTC day, including failures. A missing or invalid cap disables new requests. Valid integers are 0–999 with an effective maximum of 100. Set provider budgets separately. No provider is called on page load and neither operation publishes or buys ads.
+
+### Local creative companion
+
+See [companion setup and data flow](../companion/README.md). The optional subscription workflow has its own queue and requires no OpenAI or Runway keys on Render.

@@ -2,7 +2,7 @@ import { trailerSound } from "./trailerSound";
 import { boundaries, frameType, outputChoice, type SoundDesign, type Look } from "@/lib/social/animation";
 
 export type Source = HTMLImageElement | HTMLVideoElement;
-export type Cut = { hook: string; turn: string; title: string; author: string; look: Look; payoff:string; cta:string; fit:boolean; shots:(Source|undefined)[]; cover?:HTMLImageElement; sound:SoundDesign; track?:File };
+export type Cut = { panels?:HTMLImageElement[]; hook: string; turn: string; title: string; author: string; look: Look; payoff:string; cta:string; fit:boolean; shots:(Source|undefined)[]; cover?:HTMLImageElement; sound:SoundDesign; track?:File };
 export const lengthMs = 10000;
 const W = 1080, H = 1920;
 const palettes = {
@@ -87,7 +87,7 @@ export function drawCut(canvas: HTMLCanvasElement, cut: Cut, progress: number) {
   const part = frameType(t);
   const p = (t - boundaries[part]) / (boundaries[part+1] - boundaries[part]);
   const [bg,accent,ink] = palettes[cut.look];
-  const src=cut.shots[part];
+  const src=part<3 && cut.panels ? cut.panels[part*3+Math.min(2,Math.floor(p*3))] : cut.shots[part];
   c.save();
   c.fillStyle = bg; c.fillRect(0,0,W,H);
   if (src) {

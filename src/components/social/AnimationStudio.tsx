@@ -5,6 +5,7 @@ import { planAnimation, renderCharacter } from "@/app/(app)/social/studio/action
 import { boundaries, chooseMode, deliveryCopy, findCover, frameType, isHearts, screenCredit, stories, trailerCopy, type Draft, type Look, type Mode, type SoundDesign } from "@/lib/social/animation";
 import { drawCut, playCut, recordingType, still } from "./teaser";
 import { asMedia, MediaField, useMedia, type Media } from "./StudioMedia";
+import { CompanionPanel } from "./CompanionPanel";
 import { StudioCast } from "./StudioCast";
 import { finalizeMovie } from "./finalizeMovie";
 import type { CastMember, Effort } from "@/lib/social/animation";
@@ -177,12 +178,13 @@ export function AnimationStudio({initialCast,title,author:byline,images,posts,li
   const disabled=!!busy||loading||!!problem||needsClip;
   const ext=format.includes("mp4")?"MP4":"WebM";
   return <main className="mx-auto max-w-5xl px-4 py-7 sm:px-6">
-    <p className="text-xs font-semibold uppercase tracking-widest text-[var(--color-social)]">TikTok · 9:16 · 10 seconds</p>
+    <p className="text-xs font-semibold uppercase tracking-widest text-[var(--color-social)]">TikTok & Facebook · 9:16 · 10 seconds</p>
     <h1 className="mt-1 font-serif text-3xl">Animation Studio</h1>
     <p className="mt-2 text-sm muted">Build a four-part trailer for {title}. Changes stay in this tab. Download before leaving.</p>
     <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
       <strong>{media?.name==="Animated character scene"?"Runway footage":receipt?"GPT-6.3 Astra · "+receipt.effort+" · directed":"Local preview · no AI used"}</strong>
-      <a href="#director" className="underline">Go to AI direction</a>
+      <a href="#companion" className="underline">Use my ChatGPT plan</a>
+      <a href="#director" className="underline">Paid API direction</a>
       <a href="#cast" className="underline">My characters</a>
     </div>
     <div className="mt-5 grid items-start gap-6 lg:grid-cols-[minmax(280px,360px)_1fr]">
@@ -200,7 +202,7 @@ export function AnimationStudio({initialCast,title,author:byline,images,posts,li
               <button className="btn-social" disabled={disabled||!format} onClick={()=>play(true)}>Export {format?ext:"video"}</button>}
           </div>}
         {movie&&<button className="btn-ghost mt-2 w-full" onClick={()=>setMovie(undefined)}>Return to editing</button>}
-        {needsClip&&<p className="mt-2 text-sm">Use a character clip or generate footage under Direction. Motion makes a photo-only cut with animated text.</p>}
+        {needsClip&&<p className="mt-2 text-sm">Use a character clip for local playback, or send a draft to your companion below. Motion makes a photo-only cut.</p>}
         {!art&&<p className="mt-2 text-xs muted">Title-only ending · Add artwork under Book reveal.</p>}
         {format&&!format.includes("mp4")&&<p className="mt-2 text-xs muted">This browser records WebM. For MP4, try current Safari or Chrome with H.264.</p>}
         {!format&&<p className="mt-2 text-xs muted">Recording requires a browser with canvas video capture.</p>}
@@ -209,8 +211,8 @@ export function AnimationStudio({initialCast,title,author:byline,images,posts,li
       <fieldset disabled={!!busy} className="min-w-0 space-y-4">
         <section className="card space-y-3 p-4">
           <h2 className="font-serif text-xl">Story</h2>
-          <label className="label">TikTok draft<select value={idea?.id||""} className="input mt-1" onChange={e=>selectStory(posts.find(p=>p.id===e.target.value),0)}>
-            <option value="">{hearts?"Collateral Hearts trailers":"Start with my own copy"}</option>{posts.map(p=><option key={p.id} value={p.id}>{p.date} · {p.headline.slice(0,50)}</option>)}
+          <label className="label">Social draft<select value={idea?.id||""} className="input mt-1" onChange={e=>selectStory(posts.find(p=>p.id===e.target.value),0)}>
+            <option value="">{hearts?"Collateral Hearts trailers":"Start with my own copy"}</option>{posts.map(p=><option key={p.id} value={p.id}>{p.date} · {p.platform} · {p.headline.slice(0,50)}</option>)}
           </select></label>
           {hearts&&<div className="flex flex-wrap gap-2">{stories.map((s,i)=><button key={s.name} className={!idea&&story===i?"btn-social":"btn-ghost"} aria-pressed={!idea&&story===i} onClick={()=>selectStory(undefined,i)}>{s.name}</button>)}</div>}
           {(["hook","turn","payoff"] as const).map((k,i)=><label className="label block" key={k}>{["0–3s · Hook","3–6s · Turn","6–8s · Payoff"][i]}
@@ -234,26 +236,32 @@ export function AnimationStudio({initialCast,title,author:byline,images,posts,li
         </section>
         <div id="cast"><StudioCast members={members} selected={cast} hearts={hearts} onChange={(list,ids)=>{setMembers(list);setCast(ids);setAdvice(undefined);}}/></div>
         <section className="card space-y-3 p-4">
-          <h2 id="director" className="font-serif text-xl">AI direction</h2>
-          <p className="text-sm muted">1. Direct with GPT-6.3 Astra. With a cast, review the generated opening frame. 2. Render movement with Runway. 3. Play and export locally.</p>
+          <h2 className="font-serif text-xl">Shot direction</h2>
           <label className="label block">Astra reasoning<select className="input" value={effort} onChange={e=>setEffort(e.target.value as Effort)}>
             <option value="high">High · default</option><option value="medium">Medium</option>
           </select></label>
           <div className="flex flex-wrap gap-2">{(["auto","motion","character"] as const).map(m=><button key={m} aria-pressed={mode===m} className={mode===m?"btn-social capitalize":"btn-ghost capitalize"} onClick={()=>setMode(m)}>{m}</button>)}</div>
           <div className="flex flex-wrap gap-2">{looks.map(l=><button key={l} className={"btn-ghost capitalize "+(l===look?"ring-2 ring-stone-600":"")} aria-pressed={look===l} onClick={()=>setLook(l)}>{l}</button>)}</div>
-          {limits.astra>0?<button className="btn-accent" disabled={loading||!!problem||!!task||limits.astra<(cast.length?2:1)} onClick={plan}>Direct with Astra 6.3 · {effort} · paid</button>:<p className="text-sm muted">Astra is off. Set OPENAI_API_KEY and STUDIO_ASTRA_DAILY on your host. You can still edit and export locally.</p>}
+            <label className="label">Character action<textarea className="input mt-1" rows={4} value={direction} maxLength={500} onChange={e=>setDirection(e.target.value)}/></label>
+            <CopyButton label="Copy direction" text={direction}/>
+        </section>
+        <CompanionPanel key={idea?.id||"empty"} postId={idea?.id||""} blocked={loading||!!problem||!direction.trim()}
+          brief={()=>({title,author,cta,hook:copy.hook,turn:copy.turn,payoff:copy.payoff,direction,cast,look,sound,effort,
+            setting:source?still(source,fit):undefined,cover:art?still(art,true):undefined})}/>
+        <details id="director" className="card space-y-3 p-4" open={task?true:undefined}>
+          <summary className="cursor-pointer font-serif text-xl">Optional paid API workflow</summary>
+          <p className="text-sm muted">Separate from your companion. Direct with the OpenAI API, then render movement with Runway.</p>
+          {limits.astra>0?<button className="btn-accent" disabled={loading||!!problem||!!task||limits.astra<(cast.length?2:1)} onClick={plan}>Direct with Astra 6.3 · {effort} · paid</button>:<p className="text-sm muted">Direct API access is off. Set OPENAI_API_KEY and STUDIO_ASTRA_DAILY on your host. You can still edit and export locally.</p>}
           {cast.length>0&&<p className="text-xs muted">Uses two Astra requests including a GPT Image opening frame. {limits.astra<2?"Set the daily limit to at least 2.":""}</p>}
           {receipt&&<p role="status" className="text-sm">Directed with GPT-6.3 Astra · {receipt.effort}</p>}
           {receipt?.opening&&<figure><img className="mx-auto max-h-72 rounded-lg" alt="Opening frame for Runway" src={receipt.opening}/><figcaption className="mt-1 text-center text-xs muted">Check faces and wardrobe before rendering. The preview changes when the clip arrives.</figcaption></figure>}
           {(selected==="character"||task||receipt)&&<div className="space-y-2 border-t pt-3">
-            <label className="label">Character action<textarea className="input mt-1" rows={4} value={direction} maxLength={500} onChange={e=>setDirection(e.target.value)}/></label>
-            <CopyButton label="Copy direction" text={direction}/>
             {task?<><button className="btn-social" onClick={()=>character(true)}>Resume existing job</button><button className="btn-ghost" onClick={()=>{if(confirm("Forget the local job reference? This will not cancel or refund a render."))remember("");}}>Forget job</button></>:
               limits.runway>0?<button className="btn-social" disabled={!receipt?.opening||receipt.direction!==direction||!!problem||direction.trim().length<5} onClick={()=>character()}>Render with Runway · paid</button>:<p className="text-sm muted">Generation is off. Import your own character footage above.</p>}
             <p className="text-xs muted">Run Astra with a cast or source image first. Changing the shot direction requires a new Astra pass. Runway receives the reviewed frame and direction. The first 8 seconds play before the reveal. Extra shots override the generated footage at their selected times. Only use authorized fictional characters. Stopping a wait does not stop provider charges. <a href="https://runwayml.com" target="_blank" rel="noreferrer" className="underline">Powered by Runway</a></p>
           </div>}
           <details className="text-xs muted"><summary className="cursor-pointer">AI settings and usage limits</summary><p className="mt-2">Hosting environment requires APP_PASSWORD. Set OPENAI_API_KEY and STUDIO_ASTRA_DAILY for planning, RUNWAYML_API_SECRET and STUDIO_RUNWAY_DAILY for character generation. Daily attempts per UTC day including failures. Astra {limits.astra}, Runway {limits.runway}. These are request limits, not spending caps.</p></details>
-        </section>
+        </details>
         <section className="card space-y-3 p-4">
           <h2 className="font-serif text-xl">8–10s · Book reveal</h2>
           <MediaField slot={cover} label="Front cover" images={images} cover onChange={()=>setProgress(.91)}/>
