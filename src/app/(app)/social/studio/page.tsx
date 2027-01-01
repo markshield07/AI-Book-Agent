@@ -22,6 +22,6 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   const terms = spoilerTerms(spoilers);
   const posts = (picked ? [picked, ...fresh.filter(p=>p.id!==picked.id)] : fresh)
     .filter(p=>!p.headline.includes("{{") && !p.caption.includes("{{") && !findSpoilerTerm(p.headline+" "+p.caption,terms));
-  return <AnimationStudio key={post || "studio"} title={desk.bookTitle || "My book"} author={desk.authorName}
+  return <AnimationStudio key={post || "studio"} selectedPost={picked?.id} title={desk.bookTitle || "My book"} author={desk.authorName}
     images={media.map(toImageView)} posts={posts} limits={limits()} terms={terms} />;
 }

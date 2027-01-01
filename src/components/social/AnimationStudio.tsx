@@ -1,80 +1,99 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { planAnimation, renderCharacter } from "@/app/(app)/social/studio/actions";
-import { chooseMode, deliveryCopy, splitCopy, type Look, type Mode } from "@/lib/social/animation";
-import { drawCut, loadSource, playCut, recordingType, still, type Source } from "./teaser";
+import { boundaries, chooseMode, deliveryCopy, findCover, frameType, isHearts, screenCredit, stories, trailerCopy, type Draft, type Look, type Mode, type SoundDesign } from "@/lib/social/animation";
+import { drawCut, playCut, recordingType, still } from "./teaser";
+import { asMedia, MediaField, useMedia, type Media } from "./StudioMedia";
 import { CopyButton } from "./CopyButton";
 import type { StyleImageView } from "./types";
 
-type Idea = { id:string; headline:string; caption:string; imageId:string; kind:string; date:string; goal:string };
-type Media = { url:string; clip:boolean; name:string };
 const looks: Look[] = ["ember","noir","paper"];
 const storageKey = "studio.pending.clip";
-const action = "Hold the original composition. The lead takes one measured step, pauses and looks back with a flicker of recognition. A second character, if present, meets their gaze. Preserve faces and wardrobe. Natural breathing, subtle camera push, continuous shot.";
-function copyFor(p: Idea | undefined, title: string) {
-  return {
-    hook: p?.headline || "What would you risk for love?",
-    turn: p?.goal === "reviews" ? "Describe it in three words. No spoilers." : p?.goal === "followers" ? "Which side would you take?" : "Read the opening pages on Amazon.",
-    ...splitCopy(p?.caption || title + " • What would you do?\n#BookTok #BookRecommendations"),
-  };
-}
-function mediaFor(images:StyleImageView[], id?:string):Media|undefined {
-  const item = images.find(i=>i.id===id) || images[0];
-  if(item) return { url:item.url, name:item.filename, clip:false };
-}
+const action = "Preserve the pictured faces and wardrobe. 0–3s: the lead takes one measured step. 3–6s: turn toward a familiar face as the camera moves in a gentle arc. 6–8s: their eyes meet. Hold through 10s. Natural breathing and realistic weight shifts, continuous shot.";
+const labels=["Hook","Turn","Payoff","Cover"];
+const positions=[.15,.45,.70,.91];
 
-export function AnimationStudio({title,author,images,posts,limits,terms}:{
-  title:string; author:string; images:StyleImageView[]; posts:Idea[]; limits:{astra:number;runway:number}; terms:string[];
+export function AnimationStudio({title,author:byline,images,posts,limits,terms,selectedPost}:{
+  title:string; author:string; images:StyleImageView[]; posts:Draft[]; limits:{astra:number;runway:number}; terms:string[]; selectedPost?:string;
 }) {
-  const [idea,setIdea]=useState<Idea|undefined>(posts[0]);
-  const [copy,setCopy]=useState(()=>copyFor(posts[0],title));
-  const [media,setMedia]=useState(()=>mediaFor(images,posts[0]?.imageId));
-  const [source,setSource]=useState<Source>();
+  const hearts=isHearts(title);
+  const first=selectedPost ? posts.find(p=>p.id===selectedPost) : hearts ? undefined : posts[0];
+  const [idea,setIdea]=useState(first);
+  const [story,setStory]=useState(0);
+  const [author,setAuthor]=useState(()=>screenCredit(title,byline));
+  const [cta,setCta]=useState(hearts?"Read on Amazon":"Start reading today");
+  const [copy,setCopy]=useState(()=>trailerCopy(title,first));
+  const coverImage=findCover(images);
+  function mediaFor(draft?:Draft) {
+    const scenes=images.filter(i=>i!==coverImage);
+    return asMedia(scenes.find(i=>i.id===draft?.imageId) || scenes[0]);
+  }
+  const main=useMedia(mediaFor(first));
+  const middle=useMedia(), closeup=useMedia(), cover=useMedia(asMedia(coverImage));
+  const media=main.item, source=main.source;
   const [mode,setMode]=useState<Mode>("auto");
   const [advice,setAdvice]=useState<Mode>();
   const [look,setLook]=useState<Look>("ember");
+  const [sound,setSound]=useState<SoundDesign>("pulse");
+  const [track,setTrack]=useState<File>();
   const [fit,setFit]=useState(false);
-  const [direction,setDirection]=useState(action);
+  const [direction,setDirection]=useState<string>(hearts&&!first?stories[0].direction:action);
   const [busy,setBusy]=useState("");
-  const [progress,setProgress]=useState(.18);
+  const [progress,setProgress]=useState(.15);
   const [message,setMessage]=useState("");
   const [task,setTask]=useState("");
   const [movie,setMovie]=useState<{url:string;ext:string}>();
   const [format,setFormat]=useState("");
   const canvas=useRef<HTMLCanvasElement>(null);
   const controller=useRef<AbortController|null>(null);
-  const loading=!!media&&!source;
-  const selected=chooseMode(mode,media?.clip?"video":media?"image":"none",idea?.kind || "",advice);
+  const loading=[main,middle,closeup,cover].some(s=>s.loading||s.error);
+  const selected=mode==="auto" && hearts && !idea && !advice ? "character" :
+    chooseMode(mode,media?.clip?"video":media?"image":"none",idea?.kind || "",advice);
   const needsClip=selected==="character"&&!media?.clip;
-  const cut={title,author,hook:copy.hook,turn:copy.turn,look,fit,character:selected==="character"};
+  const mid=middle.source, end=closeup.source, art=cover.source as HTMLImageElement|undefined;
+  const cut=useMemo(()=>({title,author,cta,hook:copy.hook,turn:copy.turn,payoff:copy.payoff,look,fit,
+    shots:[source,mid||source,end||source],cover:art,sound,track}),
+    [title,author,cta,copy,look,fit,source,mid,end,art,sound,track]);
   const caption=deliveryCopy(copy.description,copy.hashtags);
-  const all=[copy.hook,copy.turn,caption].join(" ").normalize("NFKC").toLowerCase();
-  const problem=!copy.hook.trim() || !copy.turn.trim() ? "Complete both lines." :
+  const all=[copy.hook,copy.turn,copy.payoff,cta,caption].join(" ").normalize("NFKC").toLowerCase();
+  const problem=!copy.hook.trim()||!copy.turn.trim()||!copy.payoff.trim()||!cta.trim()?"Complete the three story lines and closing invitation." :
     all.includes("{{") || terms.some(t=>all.includes(t.normalize("NFKC").toLowerCase())) ? "Remove blanks and spoiler terms." :
-    copy.hook.length>125 || copy.turn.length>125 ? "Shorten each on-screen line to 125 characters." :
+    copy.hook.length>75 || copy.turn.length>75 || copy.payoff.length>55 ? "Shorten the hook and turn to 75 characters each and the payoff to 55." :
     caption.length>2200 ? "Shorten your TikTok caption to 2,200 characters." : "";
 
+  useEffect(()=>{setFormat(recordingType(!!track || sound!=="silent") || "");},[sound,track]);
   useEffect(()=>{
-    setFormat(recordingType() || "");
     try {setTask(localStorage.getItem(storageKey)||"");} catch {}
     return ()=>controller.current?.abort();
   },[]);
-  useEffect(()=>{
-    if(!media) return;
-    let active=true;
-    loadSource(media.url,media.clip).then(src=>{if(active)setSource(src);}).catch(()=>{
-      if(active) {setMessage("Could not open this file. Try a JPEG, PNG or H.264 MP4.");setMedia(undefined);}
-    });
-    return ()=>{active=false;if(media.url.startsWith("blob:"))URL.revokeObjectURL(media.url);};
-  },[media]);
   useEffect(()=>()=>{if(movie)URL.revokeObjectURL(movie.url);},[movie]);
   useEffect(()=>{
-    if(!busy && canvas.current) drawCut(canvas.current,{title,author,look,fit,character:selected==="character",hook:copy.hook,turn:copy.turn},source,progress);
-  },[title,author,look,fit,selected,copy,source,busy,progress]);
-  useEffect(()=>{setMovie(undefined);},[copy,source,look,fit,selected]);
+    if(busy || !canvas.current) return;
+    const draw=()=>{if(canvas.current)drawCut(canvas.current,cut,progress);};
+    const index=frameType(progress);
+    const shot=cut.shots[index];
+    if(shot instanceof HTMLVideoElement) {
+      const offset=shot===cut.shots[0]?0:boundaries[index];
+      shot.addEventListener("seeked",draw);
+      shot.currentTime=Math.min(Math.max(0,shot.duration-.04),(progress-offset)*10);
+      draw();
+      return ()=>shot.removeEventListener("seeked",draw);
+    }
+    draw();
+  },[cut,busy,progress]);
+  useEffect(()=>{setMovie(undefined);},[cut,selected]);
   function swap(next:Media|undefined) {
-    setSource(undefined);setMedia(next);setProgress(.18);setMovie(undefined);setAdvice(undefined);setMessage("");
+    main.setItem(next);setProgress(.15);setMovie(undefined);setAdvice(undefined);setMessage("");
+  }
+  function selectStory(next:Draft|undefined, index:number) {
+    const preset=hearts&&!next?stories[index]:undefined;
+    setStory(index);setIdea(next);setCopy(trailerCopy(title,next,index));
+    if(idea!==next) {
+      swap(mediaFor(next));middle.setItem(undefined);closeup.setItem(undefined);
+    }
+    setMode("auto"); setAdvice(undefined);setDirection(preset?.direction||action);
+    setLook(preset?.look||"ember");setSound(preset?.sound||"pulse");setProgress(.15);setMessage("");
   }
   function remember(id:string) {
     setTask(id);
@@ -86,8 +105,8 @@ export function AnimationStudio({title,author,images,posts,limits,terms}:{
     try {
       const result=await planAnimation({text:JSON.stringify({title,author,...copy,mode}),frame:source?still(source,fit):undefined});
       if(!result.plan){setMessage(result.error);return;}
-      const {mode:pick,look:style,direction:shot,...words}=result.plan;
-      setCopy(words);setAdvice(pick);setLook(style);setDirection(shot);setProgress(.18);
+      const {mode:pick,look:style,direction:shot,sound:design,...words}=result.plan;
+      setCopy(words);if(sound!=="silent")setSound(design);setAdvice(pick);setLook(style);setDirection(shot);setProgress(.18);
       setMessage("Astra prepared a cut. Check the copy and shot before recording.");
     } catch {setMessage("Astra did not return a plan. Your draft is unchanged.");}
     finally {setBusy("");}
@@ -129,9 +148,9 @@ export function AnimationStudio({title,author,images,posts,limits,terms}:{
     const hidden=()=>{if(document.hidden)ctl.abort();};
     document.addEventListener("visibilitychange",hidden);
     try {
-      const blob=await playCut(canvas.current,cut,source,save?format:undefined,ctl.signal,setProgress);
+      const blob=await playCut(canvas.current,cut,save?format:undefined,ctl.signal,setProgress);
       if(blob)setMovie({url:URL.createObjectURL(blob),ext:blob.type.includes("mp4")?"mp4":"webm"});
-    } catch {setMessage(ctl.signal.aborted?"Stopped. Keep the tab visible during export.":"Playback or recording failed. Try a shorter H.264 clip or another browser.");}
+    } catch {setMessage(ctl.signal.aborted?"Stopped. Keep the tab visible during export.":"Playback or recording failed. Try Silent, a short H.264 clip or a different browser.");}
     finally {document.removeEventListener("visibilitychange",hidden);setBusy("");controller.current=null;}
   }
   const disabled=!!busy||loading||!!problem||needsClip;
@@ -139,7 +158,7 @@ export function AnimationStudio({title,author,images,posts,limits,terms}:{
   return <main className="mx-auto max-w-5xl px-4 py-7 sm:px-6">
     <p className="text-xs font-semibold uppercase tracking-widest text-[var(--color-social)]">TikTok · 9:16 · 10 seconds</p>
     <h1 className="mt-1 font-serif text-3xl">Animation Studio</h1>
-    <p className="mt-2 text-sm muted">Build a silent teaser for {title}. Changes stay in this tab. Download before leaving.</p>
+    <p className="mt-2 text-sm muted">Build a four-part trailer for {title}. Changes stay in this tab. Download before leaving.</p>
     <div className="mt-5 grid items-start gap-6 lg:grid-cols-[minmax(280px,360px)_1fr]">
       <section className="card min-w-0 p-4 lg:sticky lg:top-4">
         <div className="mx-auto max-w-[288px] overflow-hidden rounded-xl bg-stone-950">
@@ -147,7 +166,7 @@ export function AnimationStudio({title,author,images,posts,limits,terms}:{
           {movie&&<video aria-label="Finished video" className="block aspect-[9/16] w-full" src={movie.url} playsInline controls/>}
         </div>
         <div className="mt-3 flex justify-between text-xs muted"><span>{selected==="motion"?"Motion graphics":"Character scene"}</span><span>1080 × 1920</span></div>
-        {!movie&&<div className="mt-2 flex gap-1">{["Hook","Turn","Book"].map((name,i)=><button key={name} disabled={!!busy} onClick={()=>setProgress([.18,.55,.91][i])} className={frameClass(i,progress)}>{name}</button>)}</div>}
+        {!movie&&<div className="mt-2 flex gap-1">{labels.map((name,i)=><button key={name} disabled={!!busy} onClick={()=>setProgress(positions[i])} className={frameClass(i,progress)}>{name}</button>)}</div>}
         {busy?<div className="mt-4 text-center text-sm" role="status">{busy} {controller.current&&<button className="btn-ghost" onClick={()=>controller.current?.abort()}>Stop{busy.includes("Waiting")?" waiting":""}</button>}</div>:
           <div className="mt-3 flex flex-wrap justify-center gap-2">
             <button className="btn-ghost" disabled={disabled} onClick={()=>play(false)}>Play cut</button>
@@ -155,28 +174,55 @@ export function AnimationStudio({title,author,images,posts,limits,terms}:{
               <button className="btn-social" disabled={disabled||!format} onClick={()=>play(true)}>Export {format?ext:"video"}</button>}
           </div>}
         {movie&&<button className="btn-ghost mt-2 w-full" onClick={()=>setMovie(undefined)}>Return to editing</button>}
-        {needsClip&&<p className="mt-2 text-sm">Use a character clip or generate footage below. Choose Motion for a photo-only cut.</p>}
+        {needsClip&&<p className="mt-2 text-sm">Use a character clip or generate footage under Direction. Motion makes a photo-only cut with animated text.</p>}
+        {!art&&<p className="mt-2 text-xs muted">Title-only ending · Add artwork under Book reveal.</p>}
         {format&&!format.includes("mp4")&&<p className="mt-2 text-xs muted">This browser records WebM. For MP4, try current Safari or Chrome with H.264.</p>}
         {!format&&<p className="mt-2 text-xs muted">Recording requires a browser with canvas video capture.</p>}
         {(message||problem)&&<p role="status" className="mt-3 text-sm text-amber-800">{problem||message}</p>}
       </section>
       <fieldset disabled={!!busy} className="min-w-0 space-y-4">
         <section className="card space-y-3 p-4">
-          <h2 className="font-serif text-xl">Source</h2>
-          <label className="label">TikTok draft<select value={idea?.id||""} className="input mt-1" onChange={e=>{
-            const next=posts.find(p=>p.id===e.target.value);setIdea(next);setCopy(copyFor(next,title));swap(mediaFor(images,next?.imageId));setMode("auto");setDirection(action);
-          }}><option value="">Start with my own copy</option>{posts.map(p=><option key={p.id} value={p.id}>{p.date} · {p.headline.slice(0,50)}</option>)}</select></label>
-          {images.length>0&&<div className="flex gap-2 overflow-x-auto py-1">{images.map(i=><button key={i.id} aria-label={i.filename} aria-pressed={i.url===media?.url} className="shrink-0 overflow-hidden rounded-lg border-2 border-transparent aria-pressed:border-[var(--color-social)]" onClick={()=>swap(mediaFor(images,i.id))}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img alt="" src={i.url} className="h-20 w-14 object-cover"/>
-          </button>)}</div>}
-          <label className="label">Choose a photo or video<input className="input mt-1" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" onChange={e=>{
-            const file=e.target.files?.[0];e.target.value="";if(!file)return;
-            if(file.size>100*1024*1024||!/^((image\/(jpeg|png|webp))|(video\/(mp4|webm|quicktime)))$/.test(file.type)){setMessage("Choose a supported photo or video up to 100 MB.");return;}
-            swap({url:URL.createObjectURL(file),clip:file.type.startsWith("video/"),name:file.name});
+          <h2 className="font-serif text-xl">Story</h2>
+          <label className="label">TikTok draft<select value={idea?.id||""} className="input mt-1" onChange={e=>selectStory(posts.find(p=>p.id===e.target.value),0)}>
+            <option value="">{hearts?"Collateral Hearts trailers":"Start with my own copy"}</option>{posts.map(p=><option key={p.id} value={p.id}>{p.date} · {p.headline.slice(0,50)}</option>)}
+          </select></label>
+          {hearts&&<div className="flex flex-wrap gap-2">{stories.map((s,i)=><button key={s.name} className={!idea&&story===i?"btn-social":"btn-ghost"} aria-pressed={!idea&&story===i} onClick={()=>selectStory(undefined,i)}>{s.name}</button>)}</div>}
+          {(["hook","turn","payoff"] as const).map((k,i)=><label className="label block" key={k}>{["0–3s · Hook","3–6s · Turn","6–8s · Payoff"][i]}
+            <input aria-label={k} className="input mt-1" value={copy[k]} onFocus={()=>setProgress(positions[i])}
+              onChange={e=>setCopy({...copy,[k]:e.target.value})}/>
+          </label>)}
+        </section>
+        <section className="card space-y-3 p-4">
+          <h2 className="font-serif text-xl">Scene footage</h2>
+          <MediaField slot={main} label="Choose a photo or video" images={images} onChange={()=>{setProgress(.15);setAdvice(undefined);setMessage("");}}/>
+          <label className="block text-sm"><input type="checkbox" checked={fit} onChange={e=>setFit(e.target.checked)}/> Fit full frame</label>
+          <p className="text-xs muted">Use an 8-second performance or a reference photo. Local clips play once, muted. Short clips hold on their last frame. Local files stay here unless you request AI.</p>
+          <details>
+            <summary className="cursor-pointer text-sm font-semibold">Add separate shots for the turn and payoff</summary>
+            <div className="mt-3 space-y-3">
+              <p className="text-xs muted">These replace the main shot at the indicated times. Each starts at the beginning of its file.</p>
+              <MediaField slot={middle} label="3–6s · Second shot" images={images} onChange={()=>setProgress(.45)}/>
+              <MediaField slot={closeup} label="6–8s · Final shot" images={images} onChange={()=>setProgress(.70)}/>
+            </div>
+          </details>
+        </section>
+        <section className="card space-y-3 p-4">
+          <h2 className="font-serif text-xl">8–10s · Book reveal</h2>
+          <MediaField slot={cover} label="Front cover" images={images} cover onChange={()=>setProgress(.91)}/>
+          <p className="text-xs muted">{art?"Check the cover and author before posting.":"No cover selected. The ending will show the title, credit and invitation only. Choose a cover here or label a Library image “front cover” for future cuts."}</p>
+          <label className="label block">Author or pen name<input className="input mt-1" value={author} maxLength={90} onFocus={()=>setProgress(.91)} onChange={e=>setAuthor(e.target.value)}/></label>
+          <label className="label block">Closing invitation<input className="input mt-1" value={cta} maxLength={40} onFocus={()=>setProgress(.91)} onChange={e=>setCta(e.target.value)}/></label>
+        </section>
+        <section className="card space-y-3 p-4">
+          <h2 className="font-serif text-xl">Sound design</h2>
+          <div className="flex flex-wrap gap-2">{(["pulse","wind","silent"] as const).map((s,i)=><button key={s} className={!track&&sound===s?"btn-social":"btn-ghost"} aria-pressed={!track&&sound===s} onClick={()=>{setTrack(undefined);setSound(s);}}>{["Heartbeat","Night air","Silent"][i]}</button>)}</div>
+          <label className="label block">Or use your own audio<input key={track?.name||"none"} className="input mt-1" type="file" accept="audio/*" onChange={e=>{
+            const file=e.target.files?.[0]; e.target.value="";if(!file)return;
+            if(!file.type.startsWith("audio/") || file.size>10*1024*1024){setMessage("Choose an audio file under 10 MB.");return;}
+            setTrack(file);setMessage("");
           }}/></label>
-          {media&&<div className="flex flex-wrap items-center gap-3 text-sm"><span className="max-w-44 truncate">{loading?"Loading…":media.name}</span><label><input type="checkbox" checked={fit} onChange={e=>setFit(e.target.checked)}/> Fit full frame</label><button className="underline" onClick={()=>swap(undefined)}>Remove</button></div>}
-          <p className="text-xs muted">Local files stay in this browser unless you request AI. Clips start at the beginning and loop if shorter than 10 seconds. Source audio is muted.</p>
+          {track&&<p className="break-all text-sm">{track.name} <button className="underline" onClick={()=>setTrack(undefined)}>Remove</button></p>}
+          <p className="text-xs muted">Preview with Play cut. A local track replaces the effects. Use a short licensed clip or your own voiceover. Only the first 10 seconds play.</p>
         </section>
         <section className="card space-y-3 p-4">
           <h2 className="font-serif text-xl">Direction</h2>
@@ -188,14 +234,14 @@ export function AnimationStudio({title,author,images,posts,limits,terms}:{
             <CopyButton label="Copy direction" text={direction}/>
             {task?<><button className="btn-social" onClick={()=>character(true)}>Resume existing job</button><button className="btn-ghost" onClick={()=>{if(confirm("Forget the local job reference? This will not cancel or refund a render."))remember("");}}>Forget job</button></>:
               limits.runway>0?<button className="btn-social" disabled={!source||!!problem||direction.trim().length<5} onClick={()=>character()}>Generate character clip · paid</button>:<p className="text-sm muted">Generation is off. Import your own character footage above.</p>}
-            <p className="text-xs muted">Generation uses one cropped frame and the direction. Only use authorized fictional characters. Stopping a wait does not stop provider charges. <a href="https://runwayml.com" target="_blank" rel="noreferrer" className="underline">Powered by Runway</a></p>
+            <p className="text-xs muted">Generation uses the main frame and direction. The first 8 seconds play before the reveal. Extra shots override the generated footage at their selected times. Only use authorized fictional characters. Stopping a wait does not stop provider charges. <a href="https://runwayml.com" target="_blank" rel="noreferrer" className="underline">Powered by Runway</a></p>
           </div>}
           <details className="text-xs muted"><summary className="cursor-pointer">AI settings and usage limits</summary><p className="mt-2">Hosting environment requires APP_PASSWORD. Set OPENAI_API_KEY and STUDIO_ASTRA_DAILY for planning, RUNWAYML_API_SECRET and STUDIO_RUNWAY_DAILY for character generation. Daily attempts per UTC day including failures. Astra {limits.astra}, Runway {limits.runway}. These are request limits, not spending caps.</p></details>
         </section>
         <section className="card space-y-3 p-4">
-          <h2 className="font-serif text-xl">Story &amp; posting copy</h2>
-          {(["hook","turn","description","hashtags"] as const).map(k=><label className="label capitalize" key={k}>{k}
-            <textarea aria-label={k} className="input mt-1" rows={k==="description"?4:2} value={copy[k]} maxLength={k==="hook"||k==="turn"?125:2200}
+          <h2 className="font-serif text-xl">Posting copy</h2>
+          {(["description","hashtags"] as const).map(k=><label className="label capitalize" key={k}>{k}
+            <textarea aria-label={k} className="input mt-1" rows={k==="description"?4:2} value={copy[k]} maxLength={2200}
               onChange={e=>setCopy({...copy,[k]:e.target.value})}/>
           </label>)}
           <div className="flex flex-wrap gap-2"><CopyButton text={copy.description} label="Copy caption"/><CopyButton text={copy.hashtags} label="Copy hashtags"/><CopyButton text={caption} className="btn-social" label="Copy full post"/></div>
@@ -207,6 +253,6 @@ export function AnimationStudio({title,author,images,posts,limits,terms}:{
 }
 
 function frameClass(i:number,t:number) {
-  const active=t<.38?0:t<.74?1:2;
+  const active=frameType(t);
   return "flex-1 rounded py-2 text-xs " + (active===i?"bg-stone-800 text-white":"bg-stone-100 text-stone-700");
 }

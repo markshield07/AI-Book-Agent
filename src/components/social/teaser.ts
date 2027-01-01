@@ -1,7 +1,8 @@
-import { frameType, outputChoice, type Look } from "@/lib/social/animation";
+import { trailerSound } from "./trailerSound";
+import { boundaries, frameType, outputChoice, type SoundDesign, type Look } from "@/lib/social/animation";
 
 export type Source = HTMLImageElement | HTMLVideoElement;
-export type Cut = { hook: string; turn: string; title: string; author: string; look: Look; character: boolean; fit: boolean };
+export type Cut = { hook: string; turn: string; title: string; author: string; look: Look; payoff:string; cta:string; fit:boolean; shots:(Source|undefined)[]; cover?:HTMLImageElement; sound:SoundDesign; track?:File };
 export const lengthMs = 10000;
 const W = 1080, H = 1920;
 const palettes = {
@@ -45,12 +46,48 @@ function lines(c: Pen, text: string, size: number, serif: boolean) {
   return { rows, size };
 }
 
-export function drawCut(canvas: HTMLCanvasElement, cut: Cut, src: Source | undefined, progress: number) {
+function reveal(c: Pen, cut: Cut, p: number) {
+  const [,accent,ink] = palettes[cut.look];
+  const ease = 1 - (1 - Math.min(1,p*4)) ** 3;
+  const cover = cut.cover;
+  c.save();
+  c.textAlign="center"; c.textBaseline="middle";
+  c.translate(504,0);
+  c.globalAlpha=.6+.4*ease;
+  if (cover) {
+    const scale=Math.min(642/cover.naturalWidth,880/cover.naturalHeight) * (.89+.11*ease+.018*p);
+    const w=cover.naturalWidth*scale, h=cover.naturalHeight*scale;
+    c.save();
+    c.translate(0,674+54*(1-ease));
+    c.rotate(-.05*(1-ease));
+    c.shadowColor="#000c"; c.shadowBlur=48; c.shadowOffsetY=22;
+    c.drawImage(cover,-w/2,-h/2,w,h);
+    c.shadowBlur=0; c.shadowOffsetY=0;
+    c.strokeStyle="#ffffff55"; c.lineWidth=2; c.strokeRect(-w/2,-h/2,w,h);
+    c.restore();
+    c.font="bold 58px Georgia, serif"; c.fillStyle=ink;
+    c.fillText(cut.title,0,1188,810);
+  } else {
+    const {rows,size}=lines(c,cut.title,124,true);
+    c.fillStyle=ink;
+    rows.forEach((row,i)=>c.fillText(row,0,812+(i-(rows.length-1)/2)*size*1.08+40*(1-ease),808));
+  }
+  c.fillStyle=accent; c.font="italic 52px Georgia, serif";
+  c.fillText(cut.author,0,cover?1260:1102,800);
+  const y=cover?1392:1260;
+  c.fillRect(-122*ease,y-68,244*ease,4);
+  c.fillStyle=ink; c.font="bold 44px Arial, sans-serif";
+  c.fillText(cut.cta,0,y,820);
+  c.restore();
+}
+
+export function drawCut(canvas: HTMLCanvasElement, cut: Cut, progress: number) {
   const c = canvas.getContext("2d", { alpha: false })!;
-  const t = Math.min(.99999,Math.max(0,progress));
+  const t = Math.min(1,Math.max(0,progress));
   const part = frameType(t);
-  const p = (t - [0,.38,.74][part]) / [.38,.36,.26][part];
+  const p = (t - boundaries[part]) / (boundaries[part+1] - boundaries[part]);
   const [bg,accent,ink] = palettes[cut.look];
+  const src=cut.shots[part];
   c.save();
   c.fillStyle = bg; c.fillRect(0,0,W,H);
   if (src) {
@@ -60,48 +97,43 @@ export function drawCut(canvas: HTMLCanvasElement, cut: Cut, src: Source | undef
       c.globalAlpha = 1;
     }
     if (cut.look === "noir") c.filter = "grayscale(85%)";
-    const fixed = cut.character || cut.fit || src instanceof HTMLVideoElement;
-    place(c,src,cut.fit,fixed ? 1 : 1.04 + .09 * (part === 1 ? 1-p : p),fixed ? .5 : .38 + p*.24);
+    const continuous = src instanceof HTMLVideoElement || cut.fit;
+    // Push in, reverse angle, close-up. Never rewind the master clip at a text change.
+    const zoom=continuous ? 1 : [1+.085*p,1.19-.07*p,1.23+.05*p][part];
+    const offset=continuous ? .5 : [.42+p*.07,.56-p*.05,.5][part];
+    place(c,src,cut.fit,zoom,offset);
     c.filter = "none";
   }
-  const wash = c.createRadialGradient(170 + 800*t,400,10,500,660,1400);
-  wash.addColorStop(0,accent+(src ? "19":"74")); wash.addColorStop(1,bg+"00");
+  const wash = c.createRadialGradient(170+800*t,400,10,500,660,1400);
+  wash.addColorStop(0,accent+(src ? "16":"64")); wash.addColorStop(1,bg+"00");
   c.fillStyle = wash; c.fillRect(0,0,W,H);
   const shade = c.createLinearGradient(0,0,0,H);
   shade.addColorStop(0,bg+"85"); shade.addColorStop(.33,bg+"0a");
-  shade.addColorStop(.71,bg+"df"); shade.addColorStop(1,bg);
+  shade.addColorStop(.68,bg+"df"); shade.addColorStop(1,bg);
   c.fillStyle = shade; c.fillRect(0,0,W,H);
-  if (part === 2) {
-    c.fillStyle = bg+"86"; c.fillRect(0,0,W,H);
-  }
-  if (!cut.character) {
-    c.fillStyle = accent;
-    for (let i=0;i<42;i++) {
-      c.globalAlpha = .25 + .16 * Math.sin(i+t*11);
-      c.beginPath(); c.arc((i*367+Math.sin(i+t*4)*28+W)%W, (H+i*191-t*(75+i*4))%H, 1+i%4,0,2*Math.PI); c.fill();
+  if (part===3) {
+    reveal(c,cut,p);
+  } else {
+    if (part>0 && p<.09) {
+      c.fillStyle=part===1?bg:accent;
+      c.globalAlpha=.34*(1-p/.09); c.fillRect(0,0,W,H); c.globalAlpha=1;
     }
-  }
-  c.globalAlpha=1;
-  const label = part===2 ? cut.author : cut.title;
-  c.textAlign="left"; c.textBaseline="middle";
-  c.font = "bold 30px Arial, sans-serif"; c.fillStyle=ink;
-  c.fillText(label.toUpperCase(),96,232,808);
-  const ease = 1-Math.pow(1-Math.min(1,p*4),3);
-  const text = [cut.hook,cut.turn,cut.title][part];
-  const {rows,size} = lines(c,text,part===2?118:92,cut.look!=="noir");
-  const y = (part===2?1120:1360) - (rows.length-1)*size*1.1;
-  c.translate(96+(cut.look==="noir"?-32*(1-ease):0),y+48*(1-ease));
-  c.fillStyle=accent;
-  c.fillRect(0,-size*.85,Math.max(6,160*ease),6);
-  c.shadowColor="#0009"; c.shadowBlur=18;
-  rows.forEach((row,i)=>{
-    c.globalAlpha=Math.min(1,Math.max(0,(p-.035*i)*7))*(part===2 ? 1:Math.min(1,(1-p)*12));
-    c.fillStyle=i===rows.length-1 && rows.length>1 ? accent : ink;
-    c.fillText(row,0,i*size*1.1,808);
-  });
-  if(part===2) {
-    c.globalAlpha=ease; c.font="italic 52px Georgia, serif"; c.fillStyle=accent;
-    c.fillText(cut.author,0,(rows.length-1)*size*1.1+134,808);
+    c.textAlign="left"; c.textBaseline="middle";
+    c.font = "bold 32px Arial, sans-serif"; c.fillStyle=ink;
+    c.fillText(cut.title.toUpperCase(),96,230,808);
+    const ease = 1-Math.pow(1-Math.min(1,p*5),3);
+    const text = [cut.hook,cut.turn,cut.payoff][part];
+    const {rows,size} = lines(c,text,part===1?108:94,cut.look!=="noir");
+    const y = 1350 - (rows.length-1)*size*1.1;
+    c.translate(96+(part===1?-32*(1-ease):0),y+40*(1-ease));
+    c.fillStyle=accent;
+    c.fillRect(0,-size*.85,Math.max(6,160*ease),6);
+    c.shadowColor="#0009"; c.shadowBlur=18;
+    rows.forEach((row,i)=>{
+      c.globalAlpha=Math.min(1,Math.max(0,(p-.025*i)*10))*Math.min(1,(1-p)*14);
+      c.fillStyle=i===rows.length-1 && (rows.length>1 || part===2) ? accent : ink;
+      c.fillText(row,0,i*size*1.1,808);
+    });
   }
   c.restore();
 }
@@ -111,7 +143,7 @@ export async function loadSource(url: string, video: boolean): Promise<Source> {
     const img = new Image(); img.src = url; await img.decode(); return img;
   }
   const v = document.createElement("video");
-  v.muted = true; v.loop = true; v.playsInline = true; v.preload = "auto";
+  v.muted = true; v.loop = false; v.playsInline = true; v.preload = "auto";
   await new Promise<void>((ok, fail)=>{
     const timer = setTimeout(()=>fail(new Error("Clip load timed out.")),20000);
     v.onloadeddata=()=>{ clearTimeout(timer); ok(); };
@@ -121,22 +153,23 @@ export async function loadSource(url: string, video: boolean): Promise<Source> {
   return v;
 }
 
-export function recordingType() {
+export function recordingType(audio:boolean) {
   return typeof MediaRecorder !== "undefined" && typeof HTMLCanvasElement.prototype.captureStream === "function"
-    ? outputChoice(type=>MediaRecorder.isTypeSupported(type)) : undefined;
+    ? outputChoice(type=>MediaRecorder.isTypeSupported(type),audio) : undefined;
 }
 
-export async function playCut(canvas: HTMLCanvasElement, cut: Cut, source: Source | undefined, mime: string | undefined, signal: AbortSignal, tick: (t: number)=>void) {
-  const video = source instanceof HTMLVideoElement ? source : null;
-  if (video) {
-    video.currentTime=0;
-    await video.play();
-  }
+export async function playCut(canvas: HTMLCanvasElement, cut: Cut, mime: string | undefined, signal: AbortSignal, tick: (t: number)=>void) {
+  const videos = [...new Set(cut.shots.filter((s):s is HTMLVideoElement=>s instanceof HTMLVideoElement))];
+  const audio = await trailerSound(cut.sound,!!mime,cut.track);
   let stream: MediaStream | undefined;
   try {
+    for (const v of videos) v.currentTime=0;
+    const master=cut.shots[0];
+    if(master instanceof HTMLVideoElement) await master.play();
     if (signal.aborted) throw new Error("Stopped");
-    drawCut(canvas,cut,source,0);
+    drawCut(canvas,cut,0);
     stream = mime ? canvas.captureStream(30) : undefined;
+    if(audio?.track && stream) stream.addTrack(audio.track);
     const recorder = stream && mime ? new MediaRecorder(stream,{mimeType:mime, videoBitsPerSecond:8500000}) : undefined;
     const chunks: Blob[]=[];
     return await new Promise<Blob | undefined>((resolve,reject)=>{
@@ -150,11 +183,21 @@ export async function playCut(canvas: HTMLCanvasElement, cut: Cut, source: Sourc
         recorder.onstop=()=>chunks.length ? resolve(new Blob(chunks,{type:mime!.split(";")[0]})) : reject(new Error("Empty recording"));
         recorder.start();
       }
+      audio?.start();
+      let previous=0;
       const start=performance.now();
       const update=(now:number)=>{
         try {
           const t=Math.min(1,Math.max(0,(now-start)/lengthMs));
-          drawCut(canvas,cut,source,t);
+          const part=frameType(t);
+          if (previous!==part) {
+            const next=cut.shots[part];
+            const lastShot=cut.shots[previous];
+            if(lastShot instanceof HTMLVideoElement && lastShot!==master) lastShot.pause();
+            if(next instanceof HTMLVideoElement && next!==master) void next.play().catch(cancel);
+            previous=part;
+          }
+          drawCut(canvas,cut,t);
           if(Math.floor(t*100)!==last) { last=Math.floor(t*100); tick(t); }
           if(t<1) frame=requestAnimationFrame(update);
           else { signal.removeEventListener("abort",cancel); stop(); if(!recorder) resolve(undefined); }
@@ -163,7 +206,8 @@ export async function playCut(canvas: HTMLCanvasElement, cut: Cut, source: Sourc
       frame=requestAnimationFrame(update);
     });
   } finally {
-    video?.pause();
+    videos.forEach(v=>v.pause());
+    void audio?.close();
     stream?.getTracks().forEach(track=>track.stop());
   }
 }

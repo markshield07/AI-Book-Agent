@@ -43,6 +43,7 @@ async function main() {
   check((await page.getByLabel("Brand voice (the most important setting)").inputValue()).startsWith("Proudly pro-Black"), "brand voice starts with the pro-Black default");
   if (book) await page.getByLabel("Manuscript (from the Editor)").selectOption(book.id);
   await page.getByLabel("Book title").fill("Collateral Hearts");
+  await page.getByLabel("Author or pen name").fill("Mark");
   await page.getByLabel("Amazon link").fill("https://www.amazon.com/dp/B000000000");
   await page.getByLabel("Spoiler-free pitch").fill("An early-2000s Los Angeles love story about Nia and Tate.");
   const consent = page.getByText("I'm happy for excerpts of the linked book");
@@ -203,10 +204,14 @@ async function main() {
     check(true, "a post with blanks can't be approved");
   }
 
-  // Silent, local creation needs no provider keys. Exercise the actual phone-sized browser encoder.
+  // Local trailer creation needs no provider keys. Exercise the actual phone-sized browser encoder.
   await page.goto(BASE + "/social/studio");
   await page.getByRole("heading", { name: "Animation Studio" }).waitFor();
-  await page.getByLabel("Choose a photo or video").setInputFiles(img);
+  check(await page.getByLabel("Author or pen name",{exact:true}).inputValue()==="Ashlei Moore", "trailer uses the book credit");
+  check(await page.getByLabel("payoff",{exact:true}).inputValue()==="Some people are worth the consequences.", "connected payoff");
+  await page.getByLabel("Front cover",{exact:true}).setInputFiles(img);
+  await page.getByText("Check the cover and author before posting.").waitFor();
+  await page.getByLabel("Choose a photo or video",{exact:true}).setInputFiles(img);
   await page.getByRole("button", {name:/^motion$/i}).click();
   await page.getByLabel(/^hook$/i).fill("What would you risk for love?");
   await page.getByLabel(/^turn$/i).fill("Pick a side.");
@@ -222,11 +227,19 @@ async function main() {
   const player = page.getByLabel("Finished video");
   await page.waitForFunction(()=>document.querySelector("video")?.readyState! >= 1);
   check(await player.evaluate(v=>(v as HTMLVideoElement).videoWidth===1080 && (v as HTMLVideoElement).videoHeight===1920), "vertical HD video decodes");
+  check(await player.evaluate(async v=>{
+    const data=await (await fetch((v as HTMLVideoElement).src)).arrayBuffer();
+    const ctx=new AudioContext();
+    try {
+      const decoded=await ctx.decodeAudioData(data);
+      return decoded.duration>9 && decoded.getChannelData(0).some(value=>Math.abs(value)>.01);
+    } finally { await ctx.close(); }
+  }), "download includes audible trailer effects");
   await page.getByRole("button",{name:"Return to editing"}).click();
   await page.getByRole("button",{name:/^character$/i}).click();
   await page.getByText("Use a character clip", {exact:false}).waitFor();
   check(await exportBtn.isDisabled(),"a still alone cannot masquerade as a character performance");
-  await page.getByLabel("Choose a photo or video").setInputFiles({name:download.suggestedFilename(),mimeType:download.suggestedFilename().endsWith(".mp4")?"video/mp4":"video/webm",buffer:await fs.readFile(file!)});
+  await page.getByLabel("Choose a photo or video",{exact:true}).setInputFiles({name:download.suggestedFilename(),mimeType:download.suggestedFilename().endsWith(".mp4")?"video/mp4":"video/webm",buffer:await fs.readFile(file!)});
   await page.getByRole("button",{name:"Play cut"}).click({timeout:15000});
   await page.getByRole("button",{name:"Stop",exact:true}).click();
   check(true, "character footage preview works without a provider");
