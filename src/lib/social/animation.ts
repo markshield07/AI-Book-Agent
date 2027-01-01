@@ -89,9 +89,30 @@ export function trailerCopy(title:string, draft?:Draft, index=0) {
   if (sentences.length>=3) return {hook:sentences[0],turn:sentences[1],payoff:sentences.slice(2).join(" "),...copy};
   if (sentences.length===2) return {hook:sentences[0],turn:sentences[1],payoff:title,...copy};
   if (words.length>=9) {
-    const n=Math.ceil(words.length/3);
-    return {hook:words.slice(0,n).join(" "),turn:words.slice(n,n*2).join(" "),payoff:words.slice(n*2).join(" "),...copy};
+    const [hook,turn,payoff]=phraseBreaks(words);
+    return {hook,turn,payoff,...copy};
   }
   const next=copy.description.split(/(?<=[.!?])\s+|\n/).find(s=>s && s!==headline && s.length<=75 && !/https?:|link in bio/i.test(s));
   return {hook:headline,turn:next || title,payoff:next ? title : "Find your next read.",...copy};
 }
+
+// Keep the source text intact. Prefer clauses and complete prepositional phrases.
+export function phraseBreaks(words:string[]) {
+  const n=words.length;
+  const penalty=(i:number)=>{
+    const left=words[i-1], right=words[i];
+    if (/^(a|an|the|for|with|from|of|in|on|to|and|or|but|at|his|her|their|my|our|had|was|is|would|could|should|has|have|not|this|that)$/i.test(left)) return 55;
+    if (/[,;:—]$/.test(left)) return -6;
+    if (/^(for|with|from|to|and|but|when|until|before|after|because|without|as|in|at|on)$/i.test(right)) return -5;
+    return 0;
+  };
+  let best=Infinity, cuts=[1,2];
+  for(let i=2;i<=n-4;i++) for(let j=i+2;j<=n-2;j++) {
+    const score=penalty(i)+penalty(j)+(i-n/3)**2+(j-i-n/3)**2+(n-j-n/3)**2;
+    if(score<best){best=score; cuts=[i,j];}
+  }
+  return [words.slice(0,cuts[0]),words.slice(cuts[0],cuts[1]),words.slice(cuts[1])].map(w=>w.join(" "));
+}
+
+export type CastMember={id:string;name:string;notes:string;thumbnail:string};
+export type Effort="high"|"medium";

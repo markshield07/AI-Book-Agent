@@ -71,7 +71,7 @@ Verify locally with npm run typecheck and npx vitest run tests/unit/campaign.tes
 
 ## Animation Studio
 
-Open Studio for the Collateral Hearts trailer presets, or Animate on a TikTok card to work from that draft. The preset starts in Character mode. Use an authorized clip or generate movement from a photo under Direction. Motion mode supports stills and text-only cuts. The Studio never approves, schedules or edits the underlying post. The Collateral Hearts trailer credit defaults to Ashlei Moore when the saved credit is blank or the owner name Mark. Editing the end card does not change the manuscript or Social Library.
+Open Studio for the Collateral Hearts trailer presets, or Open Studio on a TikTok card to work from that draft. The preset starts in Character mode. Use an authorized clip or generate movement from a photo under AI direction. Motion mode supports stills and text-only cuts. The Studio never approves, schedules or edits the underlying post. The Collateral Hearts trailer credit defaults to Ashlei Moore when the saved credit is blank or the owner name Mark. Editing the end card does not change the manuscript or Social Library.
 
 - 0–3s, 3–6s and 6–8s show the hook, turn and payoff. Use one continuous clip or replace shots two and three individually. Each replacement starts at its first frame. The main clip continues underneath, and short clips hold their last frame. Choose Library images or local JPG, PNG, WebP, MP4, MOV or WebM files up to 100 MB each that your browser can decode.
 - 8–10s reveals the front cover, credit and invitation. Studio looks for a Library image with “cover” in the filename or description. Check the selection or choose your own front cover. Without artwork the last card uses type only.
@@ -79,11 +79,20 @@ Open Studio for the Collateral Hearts trailer presets, or Animate on a TikTok ca
 
 Play the cut to check movement, copy and timing. Keep this tab visible while exporting the 10-second 1080 × 1920 canvas recording. Download the MP4 or WebM and copy the post before navigating away. Local edits and files are temporary. Review disclosures before posting.
 
+### Character references and rendering
+
+1. In My characters, add Nia, Tate or another fictional character. Save one to three clear, authorized portraits and signature details for each. Replacing portraits replaces the whole set. The workspace stores resized JPEGs and notes in the social database. These are shared within the workspace and separate from the general style board. Delete a character under Edit.
+2. Confirm the checked cast before each generation. Studio checks single names mentioned in the selected draft or preset, up to three. A local preview is immediate and free. Local playback, imported footage and local export make no model requests.
+3. Choose High (default) or Medium. Direct with Astra uses the selected effort and sends the story, shot direction, main frame if any and selected profiles to OpenAI. With cast selected, a second Astra request uses the image tool to compose a new opening frame. Both requests are reserved against the daily cap up front, even if one fails. Review the frame and check that likenesses match before paying for video. References guide consistency but do not guarantee it.
+4. Render with Runway sends the reviewed frame and direction. The server checks these against a receipt from Astra for this user. Changing the source, cast, effort or direction requires new direction. Check the resulting video before downloading.
+
+The exporter rebuilds the container index and duration locally from media samples, puts MP4 metadata at the front, and verifies the duration and expected tracks. Re-export an older project to create a new file. Already downloaded files remain unchanged.
+
 ### Optional providers
 
 Hosted settings require APP_PASSWORD. Keep credentials server-side. Both services default off. AI_PROVIDER=rules disables both, including during CI. To enable a service set its key and a positive daily attempt count and restart. These settings only affect the Studio. They do not change the existing manuscript editor or automated daily draft provider.
 
-- OPENAI_API_KEY and STUDIO_ASTRA_DAILY enable GPT-6.3 Astra via the Responses API. Direct with Astra sends the title, author, current copy, mode and a JPEG frame when selected. It suggests three connected lines, timed physical action, a mode, lighting, color treatment, sound design, description and tags. No full manuscript is sent by this action. Treat copy as marketing, never a verified quotation.
+- OPENAI_API_KEY and STUDIO_ASTRA_DAILY enable GPT-6.3 Astra via the Responses API. Set the daily cap to at least 2 for a cast scene and enable access to the GPT Image tool (gpt-image-2.5-sunburst). It suggests three connected lines, timed physical action, a mode, lighting, color treatment, sound design, description and tags. No full manuscript is sent by this action. Treat copy as marketing, never a verified quotation.
 - RUNWAYML_API_SECRET and STUDIO_RUNWAY_DAILY enable a separately billed Runway Gen-4 Turbo character render. With an authorized fictional reference select Character and check the direction. Only the JPEG frame and direction go to Runway. New footage is generated at 720 × 1280 and composited in the full-HD layout. Jobs may take minutes. Resume retrieves the same job from this browser while the provider output is available. Save promptly. Forgetting a job does not cancel the provider charge.
 
 The limits count attempts across the author workspace per UTC day, including failures. A missing or invalid cap disables new requests. Valid integers are 0–999 with an effective maximum of 100. Set provider budgets separately. No provider is called on page load and neither operation publishes or buys ads.

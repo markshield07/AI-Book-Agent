@@ -57,3 +57,9 @@ it("prefers an audio-capable recording format for the effects mix",()=>{
   assert.match(outputChoice(m=>m.startsWith("video/webm"),true)!,/opus/);
   assert.doesNotMatch(outputChoice(()=>true,false)!,/mp4a/);
 });
+
+it("breaks the excerpt at phrases without leaving a dangling preposition",()=>{
+  const headline='"Tonight, Nia had lied to her brother for the first time."';
+  const c=trailerCopy("Collateral Hearts",{headline,caption:"",goal:"sales",id:"p",imageId:"",kind:"quote",date:""});
+  assert.deepEqual([c.hook,c.turn,c.payoff],['"Tonight, Nia had lied',"to her brother",'for the first time."']);
+});

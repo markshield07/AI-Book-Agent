@@ -30,6 +30,7 @@
     "hyphen": "^1.14.1",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.0",
+    "mediabunny": "1.66.8",
     "next": "^15.5.29",
     "node-html-parser": "^9.0.6",
     "pdf-lib": "^1.17.1",

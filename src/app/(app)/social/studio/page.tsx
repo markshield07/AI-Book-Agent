@@ -19,9 +19,10 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     db.socialImage.findMany({ where: { deskId: desk.id }, orderBy: {createdAt:"asc"} }),
     db.socialSpoiler.findMany({where:{deskId:desk.id}}),
   ]);
+  const cast=await db.studioCharacter.findMany({where:{deskId:desk.id},select:{id:true,name:true,notes:true,thumbnail:true},orderBy:{name:"asc"}});
   const terms = spoilerTerms(spoilers);
   const posts = (picked ? [picked, ...fresh.filter(p=>p.id!==picked.id)] : fresh)
     .filter(p=>!p.headline.includes("{{") && !p.caption.includes("{{") && !findSpoilerTerm(p.headline+" "+p.caption,terms));
-  return <AnimationStudio key={post || "studio"} selectedPost={picked?.id} title={desk.bookTitle || "My book"} author={desk.authorName}
+  return <AnimationStudio initialCast={cast} key={post || "studio"} selectedPost={picked?.id} title={desk.bookTitle || "My book"} author={desk.authorName}
     images={media.map(toImageView)} posts={posts} limits={limits()} terms={terms} />;
 }

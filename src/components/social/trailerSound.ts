@@ -42,7 +42,8 @@ export async function trailerSound(design: SoundDesign, recording: boolean, trac
         src.start(now+at,0,duration);
       }
       swell(0,4.8,9.9,design==="wind"?950:480,.22);
-      for (const t of [3,6,8]) swell(t-.52,.52,1.18,t===8?2600:1600,.33);
+      swell(2.6,.44,.91,950,.14);
+      swell(7.2,.8,1.46,2200,.22);
       function impact(at:number,level:number) {
         const src=ctx.createOscillator(), gain=ctx.createGain();
         src.frequency.setValueAtTime(165,now+at);

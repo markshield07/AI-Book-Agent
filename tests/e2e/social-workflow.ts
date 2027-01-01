@@ -209,6 +209,15 @@ async function main() {
   await page.getByRole("heading", { name: "Animation Studio" }).waitFor();
   check(await page.getByLabel("Author or pen name",{exact:true}).inputValue()==="Ashlei Moore", "trailer uses the book credit");
   check(await page.getByLabel("payoff",{exact:true}).inputValue()==="Some people are worth the consequences.", "connected payoff");
+  check(await page.getByLabel("Astra reasoning").inputValue()==="high","defaults to High");
+  await page.getByRole("button",{name:"+ Nia",exact:true}).click();
+  await page.getByLabel("Reference portraits").setInputFiles([img,img]);
+  await page.getByLabel("Signature details").fill("Silver hoops");
+  await page.getByRole("button",{name:"Save character"}).click();
+  await page.getByRole("button",{name:"✓ Nia",exact:true}).waitFor();
+  await page.reload();
+  await page.getByRole("button",{name:"✓ Nia",exact:true}).waitFor();
+  check(true,"saved Nia is automatically selected after reopening her story");
   await page.getByLabel("Front cover",{exact:true}).setInputFiles(img);
   await page.getByText("Check the cover and author before posting.").waitFor();
   await page.getByLabel("Choose a photo or video",{exact:true}).setInputFiles(img);
@@ -227,6 +236,7 @@ async function main() {
   const player = page.getByLabel("Finished video");
   await page.waitForFunction(()=>document.querySelector("video")?.readyState! >= 1);
   check(await player.evaluate(v=>(v as HTMLVideoElement).videoWidth===1080 && (v as HTMLVideoElement).videoHeight===1920), "vertical HD video decodes");
+  check(await player.evaluate(v=>{const d=(v as HTMLVideoElement).duration;return d>9&&d<11;}),"finite 10-second movie duration");
   check(await player.evaluate(async v=>{
     const data=await (await fetch((v as HTMLVideoElement).src)).arrayBuffer();
     const ctx=new AudioContext();

@@ -324,6 +324,7 @@ model AuditEvent {
 // ---------------------------------------------------------------------------------------
 
 model SocialDesk {
+  studioCharacters StudioCharacter[]
   id           String   @id @default(cuid())
   userId       String
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -450,4 +451,16 @@ model SocialSnapshot {
   createdAt         DateTime   @default(now())
 
   @@index([deskId, date])
+}
+
+model StudioCharacter {
+  id String @id @default(cuid())
+  deskId String
+  desk SocialDesk @relation(fields:[deskId], references:[id], onDelete:Cascade)
+  name String
+  notes String
+  portraits String
+  thumbnail String
+  updatedAt DateTime @updatedAt
+  @@unique([deskId,name])
 }

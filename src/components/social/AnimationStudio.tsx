@@ -5,6 +5,9 @@ import { planAnimation, renderCharacter } from "@/app/(app)/social/studio/action
 import { boundaries, chooseMode, deliveryCopy, findCover, frameType, isHearts, screenCredit, stories, trailerCopy, type Draft, type Look, type Mode, type SoundDesign } from "@/lib/social/animation";
 import { drawCut, playCut, recordingType, still } from "./teaser";
 import { asMedia, MediaField, useMedia, type Media } from "./StudioMedia";
+import { StudioCast } from "./StudioCast";
+import { finalizeMovie } from "./finalizeMovie";
+import type { CastMember, Effort } from "@/lib/social/animation";
 import { CopyButton } from "./CopyButton";
 import type { StyleImageView } from "./types";
 
@@ -14,8 +17,8 @@ const action = "Preserve the pictured faces and wardrobe. 0–3s: the lead takes
 const labels=["Hook","Turn","Payoff","Cover"];
 const positions=[.15,.45,.70,.91];
 
-export function AnimationStudio({title,author:byline,images,posts,limits,terms,selectedPost}:{
-  title:string; author:string; images:StyleImageView[]; posts:Draft[]; limits:{astra:number;runway:number}; terms:string[]; selectedPost?:string;
+export function AnimationStudio({initialCast,title,author:byline,images,posts,limits,terms,selectedPost}:{
+  initialCast:CastMember[]; title:string; author:string; images:StyleImageView[]; posts:Draft[]; limits:{astra:number;runway:number}; terms:string[]; selectedPost?:string;
 }) {
   const hearts=isHearts(title);
   const first=selectedPost ? posts.find(p=>p.id===selectedPost) : hearts ? undefined : posts[0];
@@ -24,6 +27,15 @@ export function AnimationStudio({title,author:byline,images,posts,limits,terms,s
   const [author,setAuthor]=useState(()=>screenCredit(title,byline));
   const [cta,setCta]=useState(hearts?"Read on Amazon":"Start reading today");
   const [copy,setCopy]=useState(()=>trailerCopy(title,first));
+  const [members,setMembers]=useState(initialCast);
+  const [effort,setEffort]=useState<Effort>("high");
+  const [receipt,setReceipt]=useState<{id:string;opening?:string;effort:Effort;direction:string}>();
+  const matchCast=(draft?:Draft,index=0)=>{
+    const text=draft?draft.headline+" "+draft.caption:hearts?stories[index].direction:"";
+    const names=new Set(text.toLowerCase().split(/[^\p{L}]+/u));
+    return members.filter(m=>names.has(m.name.toLowerCase())).slice(0,3).map(m=>m.id);
+  };
+  const [cast,setCast]=useState<string[]>(()=>matchCast(first));
   const coverImage=findCover(images);
   function mediaFor(draft?:Draft) {
     const scenes=images.filter(i=>i!==coverImage);
@@ -48,7 +60,7 @@ export function AnimationStudio({title,author:byline,images,posts,limits,terms,s
   const canvas=useRef<HTMLCanvasElement>(null);
   const controller=useRef<AbortController|null>(null);
   const loading=[main,middle,closeup,cover].some(s=>s.loading||s.error);
-  const selected=mode==="auto" && hearts && !idea && !advice ? "character" :
+  const selected=mode==="auto" && (cast.length>0 || (hearts && !idea && !advice)) ? "character" :
     chooseMode(mode,media?.clip?"video":media?"image":"none",idea?.kind || "",advice);
   const needsClip=selected==="character"&&!media?.clip;
   const mid=middle.source, end=closeup.source, art=cover.source as HTMLImageElement|undefined;
@@ -83,12 +95,13 @@ export function AnimationStudio({title,author:byline,images,posts,limits,terms,s
     draw();
   },[cut,busy,progress]);
   useEffect(()=>{setMovie(undefined);},[cut,selected]);
+  useEffect(()=>setReceipt(undefined),[media,fit,cast,effort]);
   function swap(next:Media|undefined) {
     main.setItem(next);setProgress(.15);setMovie(undefined);setAdvice(undefined);setMessage("");
   }
   function selectStory(next:Draft|undefined, index:number) {
     const preset=hearts&&!next?stories[index]:undefined;
-    setStory(index);setIdea(next);setCopy(trailerCopy(title,next,index));
+    setCast(matchCast(next,index));setStory(index);setIdea(next);setCopy(trailerCopy(title,next,index));
     if(idea!==next) {
       swap(mediaFor(next));middle.setItem(undefined);closeup.setItem(undefined);
     }
@@ -100,12 +113,14 @@ export function AnimationStudio({title,author:byline,images,posts,limits,terms,s
     try {if(id)localStorage.setItem(storageKey,id);else localStorage.removeItem(storageKey);} catch {}
   }
   async function plan() {
-    if(!window.confirm("Send these lines, the book title, author, caption and one selected media frame to OpenAI? This uses paid API credits and replaces the Studio copy."))return;
+    const names=members.filter(m=>cast.includes(m.id)).map(m=>m.name).join(", ");
+    if(!window.confirm("Use GPT-6.3 Astra ("+effort+")? Send the copy, shot direction and main frame if present to OpenAI. "+(names?"Include all saved portraits and notes for "+names+". Two paid requests for direction and a generated opening image.":"One paid direction request.")+" This replaces Studio copy. Video rendering is separate."))return;
     setBusy("Directing with Astra…");setMessage("");
     try {
-      const result=await planAnimation({text:JSON.stringify({title,author,...copy,mode}),frame:source?still(source,fit):undefined});
+      const result=await planAnimation({text:JSON.stringify({title,author,...copy,mode,direction}),cast,effort,frame:source?still(source,fit):undefined});
       if(!result.plan){setMessage(result.error);return;}
       const {mode:pick,look:style,direction:shot,sound:design,...words}=result.plan;
+      setReceipt({id:result.id,opening:result.opening,effort:result.effort,direction:shot});
       setCopy(words);if(sound!=="silent")setSound(design);setAdvice(pick);setLook(style);setDirection(shot);setProgress(.18);
       setMessage("Astra prepared a cut. Check the copy and shot before recording.");
     } catch {setMessage("Astra did not return a plan. Your draft is unchanged.");}
@@ -127,13 +142,13 @@ export function AnimationStudio({title,author:byline,images,posts,limits,terms,s
     setMessage("Still rendering. Resume the same job later.");
   }
   async function character(resume=false) {
-    if(!resume && (!source || !window.confirm("Send this frame and shot direction to Runway for one paid 10-second generation? Only use authorized fictional characters. Confirm that you have permission to animate this image.")))return;
+    if(!resume && (!receipt?.opening || receipt.direction!==direction || !window.confirm("Send this frame and shot direction to Runway for one paid 10-second generation? Only use authorized fictional characters. Confirm that you have permission to animate this image.")))return;
     const ctl=new AbortController();controller.current=ctl;
     setBusy("Requesting a scene…");setMessage("");
     try {
       let id=task;
       if(!resume) {
-        const result=await renderCharacter(still(source!,fit),direction);
+        const result=await renderCharacter(receipt!.opening!,direction,receipt!.id);
         if(!result.id){setMessage(result.error || "Could not start generation.");return;}
         id=result.id;remember(id);
       }
@@ -149,7 +164,13 @@ export function AnimationStudio({title,author:byline,images,posts,limits,terms,s
     document.addEventListener("visibilitychange",hidden);
     try {
       const blob=await playCut(canvas.current,cut,save?format:undefined,ctl.signal,setProgress);
-      if(blob)setMovie({url:URL.createObjectURL(blob),ext:blob.type.includes("mp4")?"mp4":"webm"});
+      if(blob){
+        setBusy("Checking timing and sound…");
+        try {
+          const finished=await finalizeMovie(blob,!!track||sound!=="silent");
+          if(!ctl.signal.aborted)setMovie({url:URL.createObjectURL(finished),ext:finished.type.includes("mp4")?"mp4":"webm"});
+        } catch {setMessage("The recording could not be finalized with valid timing and tracks. Try another browser or Silent.");}
+      }
     } catch {setMessage(ctl.signal.aborted?"Stopped. Keep the tab visible during export.":"Playback or recording failed. Try Silent, a short H.264 clip or a different browser.");}
     finally {document.removeEventListener("visibilitychange",hidden);setBusy("");controller.current=null;}
   }
@@ -159,6 +180,11 @@ export function AnimationStudio({title,author:byline,images,posts,limits,terms,s
     <p className="text-xs font-semibold uppercase tracking-widest text-[var(--color-social)]">TikTok · 9:16 · 10 seconds</p>
     <h1 className="mt-1 font-serif text-3xl">Animation Studio</h1>
     <p className="mt-2 text-sm muted">Build a four-part trailer for {title}. Changes stay in this tab. Download before leaving.</p>
+    <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+      <strong>{media?.name==="Animated character scene"?"Runway footage":receipt?"GPT-6.3 Astra · "+receipt.effort+" · directed":"Local preview · no AI used"}</strong>
+      <a href="#director" className="underline">Go to AI direction</a>
+      <a href="#cast" className="underline">My characters</a>
+    </div>
     <div className="mt-5 grid items-start gap-6 lg:grid-cols-[minmax(280px,360px)_1fr]">
       <section className="card min-w-0 p-4 lg:sticky lg:top-4">
         <div className="mx-auto max-w-[288px] overflow-hidden rounded-xl bg-stone-950">
@@ -206,6 +232,28 @@ export function AnimationStudio({title,author:byline,images,posts,limits,terms,s
             </div>
           </details>
         </section>
+        <div id="cast"><StudioCast members={members} selected={cast} hearts={hearts} onChange={(list,ids)=>{setMembers(list);setCast(ids);setAdvice(undefined);}}/></div>
+        <section className="card space-y-3 p-4">
+          <h2 id="director" className="font-serif text-xl">AI direction</h2>
+          <p className="text-sm muted">1. Direct with GPT-6.3 Astra. With a cast, review the generated opening frame. 2. Render movement with Runway. 3. Play and export locally.</p>
+          <label className="label block">Astra reasoning<select className="input" value={effort} onChange={e=>setEffort(e.target.value as Effort)}>
+            <option value="high">High · default</option><option value="medium">Medium</option>
+          </select></label>
+          <div className="flex flex-wrap gap-2">{(["auto","motion","character"] as const).map(m=><button key={m} aria-pressed={mode===m} className={mode===m?"btn-social capitalize":"btn-ghost capitalize"} onClick={()=>setMode(m)}>{m}</button>)}</div>
+          <div className="flex flex-wrap gap-2">{looks.map(l=><button key={l} className={"btn-ghost capitalize "+(l===look?"ring-2 ring-stone-600":"")} aria-pressed={look===l} onClick={()=>setLook(l)}>{l}</button>)}</div>
+          {limits.astra>0?<button className="btn-accent" disabled={loading||!!problem||!!task||limits.astra<(cast.length?2:1)} onClick={plan}>Direct with Astra 6.3 · {effort} · paid</button>:<p className="text-sm muted">Astra is off. Set OPENAI_API_KEY and STUDIO_ASTRA_DAILY on your host. You can still edit and export locally.</p>}
+          {cast.length>0&&<p className="text-xs muted">Uses two Astra requests including a GPT Image opening frame. {limits.astra<2?"Set the daily limit to at least 2.":""}</p>}
+          {receipt&&<p role="status" className="text-sm">Directed with GPT-6.3 Astra · {receipt.effort}</p>}
+          {receipt?.opening&&<figure><img className="mx-auto max-h-72 rounded-lg" alt="Opening frame for Runway" src={receipt.opening}/><figcaption className="mt-1 text-center text-xs muted">Check faces and wardrobe before rendering. The preview changes when the clip arrives.</figcaption></figure>}
+          {(selected==="character"||task||receipt)&&<div className="space-y-2 border-t pt-3">
+            <label className="label">Character action<textarea className="input mt-1" rows={4} value={direction} maxLength={500} onChange={e=>setDirection(e.target.value)}/></label>
+            <CopyButton label="Copy direction" text={direction}/>
+            {task?<><button className="btn-social" onClick={()=>character(true)}>Resume existing job</button><button className="btn-ghost" onClick={()=>{if(confirm("Forget the local job reference? This will not cancel or refund a render."))remember("");}}>Forget job</button></>:
+              limits.runway>0?<button className="btn-social" disabled={!receipt?.opening||receipt.direction!==direction||!!problem||direction.trim().length<5} onClick={()=>character()}>Render with Runway · paid</button>:<p className="text-sm muted">Generation is off. Import your own character footage above.</p>}
+            <p className="text-xs muted">Run Astra with a cast or source image first. Changing the shot direction requires a new Astra pass. Runway receives the reviewed frame and direction. The first 8 seconds play before the reveal. Extra shots override the generated footage at their selected times. Only use authorized fictional characters. Stopping a wait does not stop provider charges. <a href="https://runwayml.com" target="_blank" rel="noreferrer" className="underline">Powered by Runway</a></p>
+          </div>}
+          <details className="text-xs muted"><summary className="cursor-pointer">AI settings and usage limits</summary><p className="mt-2">Hosting environment requires APP_PASSWORD. Set OPENAI_API_KEY and STUDIO_ASTRA_DAILY for planning, RUNWAYML_API_SECRET and STUDIO_RUNWAY_DAILY for character generation. Daily attempts per UTC day including failures. Astra {limits.astra}, Runway {limits.runway}. These are request limits, not spending caps.</p></details>
+        </section>
         <section className="card space-y-3 p-4">
           <h2 className="font-serif text-xl">8–10s · Book reveal</h2>
           <MediaField slot={cover} label="Front cover" images={images} cover onChange={()=>setProgress(.91)}/>
@@ -223,20 +271,6 @@ export function AnimationStudio({title,author:byline,images,posts,limits,terms,s
           }}/></label>
           {track&&<p className="break-all text-sm">{track.name} <button className="underline" onClick={()=>setTrack(undefined)}>Remove</button></p>}
           <p className="text-xs muted">Preview with Play cut. A local track replaces the effects. Use a short licensed clip or your own voiceover. Only the first 10 seconds play.</p>
-        </section>
-        <section className="card space-y-3 p-4">
-          <h2 className="font-serif text-xl">Direction</h2>
-          <div className="flex flex-wrap gap-2">{(["auto","motion","character"] as const).map(m=><button key={m} aria-pressed={mode===m} className={mode===m?"btn-social capitalize":"btn-ghost capitalize"} onClick={()=>setMode(m)}>{m}</button>)}</div>
-          <div className="flex flex-wrap gap-2">{looks.map(l=><button key={l} className={"btn-ghost capitalize "+(l===look?"ring-2 ring-stone-600":"")} aria-pressed={look===l} onClick={()=>setLook(l)}>{l}</button>)}</div>
-          {limits.astra>0?<button className="btn-accent" disabled={loading||!!problem} onClick={plan}>Direct with Astra 6.3 · paid</button>:<p className="text-sm muted">Local direction active. Astra planning is off.</p>}
-          {(selected==="character"||task)&&<div className="space-y-2 border-t pt-3">
-            <label className="label">Character action<textarea className="input mt-1" rows={4} value={direction} maxLength={500} onChange={e=>setDirection(e.target.value)}/></label>
-            <CopyButton label="Copy direction" text={direction}/>
-            {task?<><button className="btn-social" onClick={()=>character(true)}>Resume existing job</button><button className="btn-ghost" onClick={()=>{if(confirm("Forget the local job reference? This will not cancel or refund a render."))remember("");}}>Forget job</button></>:
-              limits.runway>0?<button className="btn-social" disabled={!source||!!problem||direction.trim().length<5} onClick={()=>character()}>Generate character clip · paid</button>:<p className="text-sm muted">Generation is off. Import your own character footage above.</p>}
-            <p className="text-xs muted">Generation uses the main frame and direction. The first 8 seconds play before the reveal. Extra shots override the generated footage at their selected times. Only use authorized fictional characters. Stopping a wait does not stop provider charges. <a href="https://runwayml.com" target="_blank" rel="noreferrer" className="underline">Powered by Runway</a></p>
-          </div>}
-          <details className="text-xs muted"><summary className="cursor-pointer">AI settings and usage limits</summary><p className="mt-2">Hosting environment requires APP_PASSWORD. Set OPENAI_API_KEY and STUDIO_ASTRA_DAILY for planning, RUNWAYML_API_SECRET and STUDIO_RUNWAY_DAILY for character generation. Daily attempts per UTC day including failures. Astra {limits.astra}, Runway {limits.runway}. These are request limits, not spending caps.</p></details>
         </section>
         <section className="card space-y-3 p-4">
           <h2 className="font-serif text-xl">Posting copy</h2>
